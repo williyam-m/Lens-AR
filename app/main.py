@@ -133,11 +133,11 @@ AI_POOL = ThreadPoolExecutor(2)
 
 
 @app.post("/api/session/{sid}/portraits")
-async def make_portraits(sid: str):
+async def make_portraits(sid: str, guided: bool = False):
     session = _get(sid)
     if not AI_ENABLED:
         raise HTTPException(503, "AWS portraits are not configured on this server.")
-    if not session.portraits:
+    if not session.portraits or (guided and len(session.portraits) == 1):
         if session.generating:
             raise HTTPException(409, "Your studio views are already being prepared.")
         now = time.monotonic()
@@ -148,7 +148,7 @@ async def make_portraits(sid: str):
         session.generating = True
         try:
             session.portraits = await asyncio.get_running_loop().run_in_executor(
-                AI_POOL, bedrock.generate, session.photos[0])
+                AI_POOL, bedrock.generate, session.photos[0], guided, session.portraits.get("front"))
         except bedrock.PortraitError as exc:
             raise HTTPException(422, str(exc)) from None
         finally:

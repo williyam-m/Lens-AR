@@ -31,7 +31,7 @@ class ModelStub:
         if modelId == bedrock.REMOVE:
             self.wearing = self.stuck
         elif modelId == bedrock.GENERATOR:
-            assert data["mode"] == "image-to-image" and 0 < data["strength"] < .5
+            assert data["mode"] == "image-to-image" and 0 < data["strength"] < 1
             assert "mask" not in data
         else:
             assert modelId == bedrock.INPAINT and data["mask"]
@@ -64,10 +64,37 @@ class TestPortraits(unittest.TestCase):
                 self.assertGreater(mask[y, x], 235)
                 self.assertEqual(mask[0, 0], 0)
 
+    def test_direct_rejects_front_echo_and_guided_reuses_clean_portrait(self):
+        models = ModelStub(wearing=True)
+        with patch.object(bedrock, "runtime", return_value=models):
+            with patch.object(bedrock, "turn_guide", side_effect=AssertionError):
+                r = self.client.post(self.url)
+                self.assertEqual([v["view"] for v in r.json()], ["front"])
+                self.assertEqual(models.calls.count(bedrock.GENERATOR), 2)
+                self.assertNotIn(bedrock.INPAINT, models.calls)
+                self.assertEqual(self.client.post(self.url).json(), r.json())
+                self.assertEqual(models.calls.count(bedrock.GENERATOR), 2)
+            views = self.client.post(self.url + "?guided=true").json()
+            self.assertEqual(len(views), 3)
+            self.assertEqual(models.calls.count(bedrock.REMOVE), 1)
+            self.assertEqual(models.calls.count(bedrock.INPAINT), 2)
+
+    def test_direct_requires_consistent_appearance(self):
+        front = bedrock.analyze(bedrock.decode_image(self.file["file"][1]))
+        image, _ = bedrock.turn_guide(bedrock.analyze(bedrock.studio_crop(front)), 34)
+        with patch.object(bedrock, "edit", return_value=image) as edit, patch.object(
+                bedrock, "inspect_portrait") as review:
+            review.return_value = {"eyewear": False, "consistent": False}
+            self.assertIsNone(bedrock.direct_side(None, None, front, "right", "short"))
+            review.return_value["consistent"] = True
+            self.assertIsNotNone(bedrock.direct_side(None, None, front, "right", "short"))
+            self.assertEqual(edit.call_args.args[1], bedrock.GENERATOR)
+            self.assertIs(review.call_args.kwargs["reference"], front.image)
+
     def test_angles_and_cache(self):
         models = ModelStub(wearing=True)
         with patch.object(bedrock, "runtime", return_value=models):
-            r = self.client.post(self.url)
+            r = self.client.post(self.url + "?guided=true")
             self.assertEqual(r.status_code, 200, r.text)
             views = r.json()
             self.assertEqual([v["view"] for v in views], ["front", "right", "left"])
