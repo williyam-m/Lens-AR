@@ -7,3 +7,4 @@ numpy>=1.26
 pillow>=10.3
 h3>=4.2,<5
 websockets>=14
+boto3[crt]>=1.41,<2
