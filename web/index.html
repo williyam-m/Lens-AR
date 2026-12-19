@@ -252,20 +252,32 @@
       </div>
       <div id="warnings" class="warnings"></div>
 
+      <section class="ai-portraits" aria-labelledby="aiHeading">
+        <div>
+          <h3 id="aiHeading">See both sides</h3>
+          <p id="aiDescription">Generate front, right and left studio views. AI removes existing glasses before fitting your chosen pair.</p>
+          <p id="aiNotice">Your first selfie will be sent to AWS Bedrock in the US. AI previews may change facial details.</p>
+        </div>
+        <button id="generateViews" class="btn btn--primary sm">Generate AI views</button>
+        <p id="aiStatus" role="status" hidden></p>
+      </section>
       <div class="viewer">
-        <div class="stage">
-          <img id="stageImg" alt="Try-on">
-          <div id="stageLoading" class="loading">
-            <div class="spinner"></div><span>Fitting frame…</span>
+        <div class="portrait-stage">
+          <div class="stage">
+            <img id="stageImg" alt="Try-on">
+            <div id="stageLoading" class="loading">
+              <div class="spinner"></div><span>Fitting frame…</span>
+            </div>
+            <div class="stage__toggle"><button id="holdOrig" class="chip">Hold to compare</button></div>
+            <div id="stageMeta" class="stage__meta"></div>
           </div>
-          <div class="stage__toggle"><button id="holdOrig" class="chip">Hold to compare</button></div>
-          <div id="stageMeta" class="stage__meta"></div>
+          <div id="aiViews" class="ai-views" aria-label="Generated views" hidden></div>
         </div>
         <aside class="detail" id="detail"></aside>
       </div>
 
       <div class="angles">
-        <h3>Angles <span class="muted">Add a photo with your head turned to see the frame wrap round your face</span>
+        <h3>Your photos <span class="muted">Add your own angles without AI</span>
         </h3>
         <div id="angleRow" class="angle-row"></div>
       </div>

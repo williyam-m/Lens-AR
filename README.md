@@ -1,6 +1,6 @@
 # Lens AI: an OS for AI Try-On (Lenskart hackathon)
 
-Lens AI puts photo-real eyewear on the shopper's own selfie. It uses **no LLM, no generative model and no GPU**: everything runs on MediaPipe landmarks and segmentation plus OpenCV and NumPy on CPU.
+Lens AI puts photo-real eyewear on the shopper's own selfie. The standard photo renderer uses MediaPipe, OpenCV and NumPy on CPU. My Picks also offers optional AWS Bedrock studio portraits. The local benchmarks below exclude cloud inference.
 
 | Bar | Target | Measured (`scripts/benchmark.py`, 320 pairs, laptop CPU) |
 |---|---|---|
@@ -30,6 +30,29 @@ The live studio works like lenskart.com/compare-looks. It runs **entirely in the
 - **Still studio.** Upload a photo or pick a sample model, then choose Try more on this photo to browse frames on the same image.
 - **Catalogue review.** The product IDs in `app/core/catalog_review.py` are excluded during ingestion and loading because their front views were visibly broken. Source assets are retained for reprocessing.
 - **Commerce.** The cart lasts for the page session. Prices are sample values assigned during ingestion. Checkout and inventory are not connected.
+
+## AI studio views in My Picks
+
+With AWS enabled, select **Generate AI views** to send the first selfie to Bedrock. Use one well-lit, front-facing face. The three previews are labelled front, turned right and turned left from the wearer's perspective, following the examples in `data/AI_Tryon_Synthetic_Data/AR-TryOn-Output.pdf`.
+
+1. Amazon Nova 2 Lite checks the studio crop for existing eyewear. Stability AI Search and Replace removes detected glasses, and Nova checks the result before fitting.
+2. The server projects the observed 3D face mesh to a target of 34° on each side. When one temple is hidden, the visible temple supplies texture for the repair. Stability AI Inpaint fills newly visible areas. The compositor protects the eyes, nose and mouth. MediaPipe checks direction and Nova checks for glasses again.
+3. The session caches verified bare portraits. Frame swaps use the existing catalogue renderer locally. The AI views have separate cache keys and do not consume manual photo slots.
+
+The server uses AWS SDK credentials. For accounts with mandatory MFA, use an MFA-authenticated CLI profile. No AWS credentials belong in browser code. Enable the feature with `LENSAI_BEDROCK=1` before starting Uvicorn. Region defaults to `us-east-1` via `LENSAI_BEDROCK_REGION`. The server requires access to the following US inference profiles and their underlying models.
+
+- `us.amazon.nova-2-lite-v1:0`
+- `us.stability.stable-image-search-replace-v1:0`
+- `us.stability.stable-image-inpaint-v1:0`
+
+For local development, use AWS CLI v2 browser login and the same named profile for the API. If the CLI is installed in the project virtual environment, use `.venv/bin/aws` instead of `aws`. Repeat login when AWS requests reauthentication. No bearer token is required for this path.
+
+```bash
+aws login --profile lens-ai --region us-east-1
+AWS_PROFILE=lens-ai LENSAI_BEDROCK=1 .venv/bin/python -m uvicorn app.main:app --port 8372
+```
+
+AWS calls incur charges. A successful run uses three vision checks and two inpainting calls, plus a removal call and one more check if glasses are detected. The default ceiling is 20 generation attempts per worker per rolling hour, configurable via `LENSAI_PORTRAITS_PER_HOUR`. Use authenticated access and budget controls before enabling on a public server. The selfie and edited portraits are sent to AWS for processing. AI views are estimates and may change appearance. Failed checks leave the original and manual views available.
 
 ## Social Live & Style Community
 
@@ -86,6 +109,8 @@ npm ci --prefix tests/browser
 npm test --prefix tests/browser
 ```
 
+The separate live test uses real, billable Bedrock inference on a bundled sample wearing glasses. With the AI server running on port 8372, run `node tests/browser/portraits.cjs` to exercise all three views, switch frames and add a manual photo. Set `PREVIEW_PATH` to a local screenshot path to inspect the result. This test is excluded from the default suite.
+
 The gallery selector filters the bundled portraits using the groups in `app/main.py`. It does not classify uploaded photos. The fit meter gives the central ±3.5 mm half the track so small changes remain visible. The outer bands mark differences up to ±7 mm and beyond, with the marker capped at ±14 mm. The numeric label preserves the actual difference.
 
 Background effects load the multiclass segmenter on demand, with the single-channel model as a fallback. The shader refines uncertain mask edges using camera colours. Live masks smooth small changes between frames.
@@ -94,6 +119,9 @@ Background effects load the multiclass segmenter on demand, with the single-chan
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/session` (`file`, `?gender=`) | analyse selfie → session, face facts, 10 picks |
+| POST | `/api/session/{sid}/portraits` | create or reuse the three AWS studio portraits |
+| GET | `/api/session/{sid}/portraits/{view}` | bare studio portrait for comparison |
+| GET | `/api/tryon/{sid}/{frame_id}?view=right` | fit any frame on a generated front, right or left view |
 | POST | `/api/session/{sid}/photo` | add another angle/light |
 | GET | `/api/tryon/{sid}/{frame_id}?photo=i` | JPEG try-on; headers `X-Render-Ms`, `X-Cost-Paise`, `X-Fit` |
 | GET | `/api/frames?kind=&shape=&rim=&material=&color=&fit_mm=` | filtered catalog (best fit first with `fit_mm`) |
@@ -108,5 +136,5 @@ Background effects load the multiclass segmenter on demand, with the single-chan
 
 ## Known limits
 - Product photos have no absolute scale. Frame width comes from the frame's width-to-lens-height proportion, with a 40 mm lens-height prior. Real catalogue mm dimensions would replace this directly in `catalog.json`.
-- Faces wearing their own glasses are not de-glassed.
+- Original photos and the live camera retain existing eyewear. Removal applies only to AI studio views.
 - Temples are synthesised in the frame colour, not texture-mapped from the side photo.
