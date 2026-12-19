@@ -22,17 +22,24 @@ export class Tracker {
   constructor() { this.landmarker = null; this.segmenter = null; this.lastTs = 0; this.mask = null; }
 
   async init() {
-    [this.landmarker, this.segmenter] = await Promise.all([
-      create(FaceLandmarker, {
-        baseOptions: { modelAssetPath: '/models/face_landmarker.task' },
-        runningMode: 'VIDEO', numFaces: 1,
-        minFaceDetectionConfidence: 0.4, minFacePresenceConfidence: 0.4, minTrackingConfidence: 0.4,
-      }),
-      create(ImageSegmenter, {
-        baseOptions: { modelAssetPath: '/models/selfie_segmenter.tflite' },
-        runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false,
-      }),
-    ]);
+    this.landmarker = await create(FaceLandmarker, {
+      baseOptions: { modelAssetPath: '/models/face_landmarker.task' },
+      runningMode: 'VIDEO', numFaces: 1,
+      minFaceDetectionConfidence: 0.4, minFacePresenceConfidence: 0.4, minTrackingConfidence: 0.4,
+    });
+    this.input = document.createElement('canvas');
+  }
+
+  // Load the larger hair/skin/clothes model only when an effect needs it.
+  prepareMask() {
+    const load = file => create(ImageSegmenter, {
+      baseOptions: { modelAssetPath: '/models/' + file },
+      runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false,
+    });
+    return this.loading ??= load('selfie_multiclass.tflite')
+      .catch(() => load('selfie_segmenter.tflite'))
+      .then(model => { this.segmenter = model; })
+      .catch(err => { this.loading = null; throw err; });
   }
 
   _ts() { // MediaPipe requires strictly increasing timestamps
@@ -48,17 +55,32 @@ export class Tracker {
   }
 
   /** Person confidence mask as {data: Uint8Array, width, height} (0..255), or null. */
-  segment(source) {
+  segment({ el, w, h, still }) {
+    // Bound the mask readback even when the camera delivers HD video.
+    const scale = Math.min(1, 512 / Math.max(w, h));
+    const width = Math.max(1, Math.round(w * scale));
+    const height = Math.max(1, Math.round(h * scale));
+    if (this.input.width !== width || this.input.height !== height) {
+      Object.assign(this.input, { width, height });
+    }
+    this.input.getContext('2d').drawImage(el, 0, 0, width, height);
     let out = null;
-    this.segmenter.segmentForVideo(source, this._ts(), (res) => {
-      const m = res.confidenceMasks && res.confidenceMasks[0];
+    this.segmenter.segmentForVideo(this.input, this._ts(), (res) => {
+      const m = res.confidenceMasks?.[0];
       if (!m) return;
+      // Class zero is background in the multiclass model and foreground
+      // in the single-channel fallback.
+      const invert = res.confidenceMasks.length > 1;
       const f = m.getAsFloat32Array();
-      if (!this.mask || this.mask.data.length !== f.length) {
-        this.mask = { data: new Uint8Array(f.length), width: m.width, height: m.height };
-      }
+      const reuse = this.mask?.width === m.width && this.mask.height === m.height;
+      if (!reuse) this.mask = { data: new Uint8ClampedArray(f.length), width: m.width, height: m.height };
       const d = this.mask.data;
-      for (let i = 0; i < f.length; i++) d[i] = f[i] * 255;
+      for (let i = 0; i < f.length; i++) {
+        const next = (invert ? 1 - f[i] : f[i]) * 255;
+        // Smooth small confidence changes without leaving trails behind motion.
+        const stable = reuse && !still && Math.abs(d[i] - next) < 55;
+        d[i] = stable ? d[i] * .55 + next * .45 : next;
+      }
       out = this.mask;
     });
     return out;

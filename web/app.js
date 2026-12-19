@@ -130,7 +130,7 @@ function setStatus(text, actions = '') {
 async function openStudio({ camera = false, image = null } = {}) {
   show('studio');
   if (!studio) {
-    studio = new Studio($('#arCanvas'), { onStatus: setStatus, onFace: onFace });
+    studio = new Studio($('#arCanvas'), { onStatus: setStatus, onFace, onError: msg => toast(msg, true) });
     studioReady = (async () => {
       buildStudioUI();
       await studio.init();
@@ -284,7 +284,10 @@ function buildStudioUI() {
   $('#bgFile').onchange = (e) => {
     const f = e.target.files[0]; if (!f) return;
     $$('#optBg .bg').forEach((x) => x.classList.remove('active'));
-    studio.setBackground('custom', URL.createObjectURL(f));
+    const url = URL.createObjectURL(f);
+    studio.setBackground('custom', url)
+      .catch(() => toast('Could not open this background.', true))
+      .finally(() => URL.revokeObjectURL(url));
     e.target.value = '';
   };
 

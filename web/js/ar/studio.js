@@ -123,7 +123,7 @@ varying vec2 vUv;
 uniform sampler2D uVideo, uMask, uBg, uBlur;
 uniform int uBgMode;            // 0 original, 1 blur, 2 image
 uniform float uHasMask, uAspect, uTime;
-uniform vec2 uBgScale;
+uniform vec2 uBgScale, uStep;
 uniform vec3 uTint;
 uniform float uExposure, uContrast, uSat, uLift, uVignette, uGrain;
 uniform vec3 uKeyDir, uKeyColor;
@@ -131,10 +131,28 @@ uniform float uKeyStrength;
 uniform vec2 uFaceC;
 uniform float uFaceR;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime) * 43758.5453); }
+// Upsample uncertain edges using nearby pixels of similar colour. Keep
+// solid foreground and background cheap and avoid feathering across hair.
+float matte(vec2 uv, vec3 colour) {
+  float a = texture2D(uMask, vec2(uv.x, 1.0 - uv.y)).r;
+  if (a < 0.02 || a > 0.98) return step(0.5, a);
+  float sum = a, weights = 1.0;
+  for (int y = -1; y <= 1; ++y) {
+    for (int x = -1; x <= 1; ++x) {
+      if (x == 0 && y == 0) continue;
+      vec2 p = uv + vec2(float(x), float(y)) * uStep;
+      vec3 delta = texture2D(uVideo, p).rgb - colour;
+      float weight = 1.0 / (1.0 + 60.0 * dot(delta, delta));
+      sum += texture2D(uMask, vec2(p.x, 1.0 - p.y)).r * weight;
+      weights += weight;
+    }
+  }
+  return smoothstep(0.18, 0.84, sum / weights);
+}
 void main(){
   vec3 cam = texture2D(uVideo, vUv).rgb;
   float m = 1.0;
-  if (uHasMask > 0.5) m = smoothstep(0.3, 0.72, texture2D(uMask, vec2(vUv.x, 1.0 - vUv.y)).r);
+  if (uHasMask > 0.5) m = matte(vUv, cam);
   vec3 bg = cam;
   if (uBgMode == 1) bg = texture2D(uBlur, vUv).rgb;
   else if (uBgMode == 2) bg = texture2D(uBg, (vUv - 0.5) * uBgScale + 0.5).rgb;
@@ -162,10 +180,11 @@ const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
 // ---------------------------------------------------------------------------------------------
 export class Studio {
-  constructor(canvas, { onStatus = () => { }, onFace = () => { } } = {}) {
+  constructor(canvas, { onStatus = () => { }, onFace = () => { }, onError = console.warn } = {}) {
     this.canvas = canvas;
     this.onStatus = onStatus;
     this.onFace = onFace;
+    this.onError = onError;
     this.tracker = new Tracker();
     this.poseFilter = new PoseFilter();
     this.scaleMed = new RunningMedian(60);
@@ -233,6 +252,8 @@ export class Studio {
 
   _setSource(el, w, h, still) {
     this.src = { el, w, h, still };
+    this.tracker.mask = null;
+    this._hasMask = this._maskFresh = this._blurFresh = false;
     this._lastVideoTime = -1;
     this.poseFilter.reset();
     this.scaleMed.reset();
@@ -291,7 +312,7 @@ export class Studio {
     this.bgMat = new THREE.ShaderMaterial({
       vertexShader: BG_VERT, fragmentShader: BG_FRAG, depthTest: false, depthWrite: false,
       uniforms: {
-        uVideo: { value: null }, uMask: { value: this.maskTex }, uBg: { value: null }, uBlur: { value: this.blurTex },
+        uStep: { value: new THREE.Vector2() }, uVideo: { value: null }, uMask: { value: this.maskTex }, uBg: { value: null }, uBlur: { value: this.blurTex },
         uBgMode: { value: 0 }, uHasMask: { value: 0 }, uAspect: { value: 1 }, uTime: { value: 0 }, uBgScale: { value: new THREE.Vector2(1, 1) },
         uTint: { value: new THREE.Vector3(1, 1, 1) }, uExposure: { value: 1 }, uContrast: { value: 1 }, uSat: { value: 1 },
         uLift: { value: 0 }, uVignette: { value: 0 }, uGrain: { value: 0 },
@@ -460,13 +481,18 @@ export class Studio {
   }
 
   async setBackground(mode, imageUrl = null) {
-    this.bgMode = mode;
+    const change = this.bgChange = Symbol();
     if (mode === 'custom' && imageUrl) {
-      const img = await loadImage(imageUrl);
+      const img = new Image();
+      img.src = imageUrl;
+      await img.decode();
+      if (this.bgChange !== change) return;
       this._setBgCanvas(toCanvas(img));
     } else if (!['original', 'blur'].includes(mode)) {
       this._setBgCanvas(bokehScene(mode));
     }
+    this._blurFresh = false;
+    this.bgMode = mode;
     this.bgMat.uniforms.uBgMode.value = mode === 'original' ? 0 : mode === 'blur' ? 1 : 2;
   }
 
@@ -512,18 +538,32 @@ export class Studio {
       if (still) { this._stillDone = true; this.videoTex.needsUpdate = true; }
       this._maskFresh = false;
     }
-    if (needSeg && !this._maskFresh) {
-      const m = this.tracker.segment(el);
+    if (!needSeg) this._maskFresh = false;
+    if (needSeg && !this.tracker.segmenter && !this._loadingMask) {
+      this._loadingMask = true;
+      this.tracker.prepareMask().catch(() => {
+        this.setBackground('original');
+        this.setLight('studio');
+        this.onError('Could not load background effects. Please retry.');
+      }).finally(() => { this._loadingMask = false; });
+    }
+    if (needSeg && this.tracker.segmenter && !this._maskFresh) {
+      const m = this.tracker.segment(this.src);
+      this._hasMask = !!m;
       if (m) this._uploadMask(m);
-      this._maskFresh = true;
+      this._maskFresh = !!m;
     }
     this.bgMat.uniforms.uHasMask.value = needSeg && this._hasMask ? 1 : 0;
-    if (this.bgMode === 'blur') {
+    if (this.bgMode === 'blur' && (fresh || !this._blurFresh)) {
       const g = this.blurCanvas.getContext('2d');
+      // Replace the previous frame entirely so moving subjects leave no trails.
+      const { width, height } = this.blurCanvas;
+      g.clearRect(0, 0, width, height);
       g.filter = 'blur(7px)';
-      g.drawImage(el, 0, 0, this.blurCanvas.width, this.blurCanvas.height);
+      g.drawImage(el, 0, 0, width, height);
       g.filter = 'none';
       this.blurTex.needsUpdate = true;
+      this._blurFresh = true;
     }
     this._animateGrade();
     this.rig.visible = !!(this.landmarks && this.pose && this.parts);
@@ -542,6 +582,7 @@ export class Studio {
     } else {
       this.maskTex.image.data = m.data;
     }
+    this.bgMat.uniforms.uStep.value.set(2 / m.width, 2 / m.height);
     this.maskTex.needsUpdate = true;
     this._hasMask = true;
   }
