@@ -1,0 +1,80 @@
+# Lens AI: an OS for AI Try-On (Lenskart hackathon)
+
+Lens AI puts photo-real eyewear on the shopper's own selfie. It uses **no LLM, no generative model and no GPU**: everything runs on MediaPipe landmarks and segmentation plus OpenCV and NumPy on CPU.
+
+| Bar | Target | Measured (`scripts/benchmark.py`, 320 pairs, laptop CPU) |
+|---|---|---|
+| Cost / image | ≤ 15 paise | **0.044 p mean, 0.065 p max** (CPU-seconds × ₹3.6/vCPU-hour) |
+| Time / image | ≤ 15 s on 38/40 | **p50 0.38 s, max 0.69 s, 320/320 under 15 s** (analysis included in every image) |
+| 10 frames | same budget | 10 renders run in parallel, all 10 in about 1 s |
+
+## Live AR studio (`web/js/ar/`)
+The live studio works like lenskart.com/compare-looks. It runs **entirely in the browser** (MediaPipe Tasks WASM plus Three.js, both vendored under `web/vendor/`), so a live frame costs the server **0 paise**.
+- **Tracking.** Per frame: face landmarks, then a Horn closed-form similarity fit to the canonical face (`pose.js`, the same maths as the server), then One-Euro-style smoothing.
+- **True size.** The iris-calibrated mm scale is held in a running median, and the live fit chip shows the verdict (for example *"Perfect fit · 127 mm frame on 126 mm face"*).
+- **Glasses.** 3D glasses use the same placement rule as the photo-real renderer:
+  - curved, tilted front
+  - temples reaching to the ears
+  - an invisible face-mesh depth occluder
+  - contact shadow and PBR materials with environment reflections
+- **Frames tab.** The real catalogue is filtered by type / shape / structure (rim) / material / colour, and sorted best fit first from the live face width.
+- **Customise tab.** Instant frame customisation: shape (11) × structure (full / half / rimless) × material (acetate, TR90, metal, titanium, each with its own finish) × 15 colours × lens width × 7 lens types. Only textures and materials are rebuilt, so the camera and tracking never restart.
+- **Scene & Light tab.**
+  - Time of day: as is, morning, afternoon, evening, night. Each preset sets a colour grade, a directional key light on the face and matching 3D lights on the frame, and fades over about 0.4 s.
+  - Backgrounds: original, blur, studio, office, café, beach, city, or an uploaded image. The person is cut out with the selfie segmenter, which only runs while an effect needs it.
+- **Capture & compare.** You can keep up to 4 looks side by side. Each look has three actions:
+  - **Wear**: re-applies the look instantly.
+  - **Photo-real**: sends the raw camera frame to the server renderer (`/api/custom-tryon/{sid}` for custom designs).
+  - **Buy**: adds the look to the cart.
+- **Selfies.** Choose Take a selfie on the home page to review or retake a photo before sending it for recommendations. In live mode, Take a selfie submits the raw camera image without virtual glasses. Camera access requires HTTPS or localhost.
+- **Still studio.** Upload a photo or pick a sample model, then choose Try more on this photo to browse frames on the same image.
+- **Catalogue review.** The product IDs in `app/core/catalog_review.py` are excluded during ingestion and loading because their front views were visibly broken. Source assets are retained for reprocessing.
+- **Commerce.** The cart lasts for the page session. Prices are sample values assigned during ingestion. Checkout and inventory are not connected.
+
+## Flow
+1. **Selfie** (upload, camera, or a sample). The face is analysed once:
+   - 478 landmarks
+   - robust 3D head pose (Umeyama fit to the canonical face)
+   - **metric scale from the iris** (11.7 mm), checked against IPD
+   - face width, face shape, skin tone, light direction and colour, sharpness and noise
+   - hair mask
+   - quality warnings
+2. **10 picks**. Frames are scored on size fit (frame width vs. face width, on Lenskart's 5 size bands), face-shape styling rules and diversity.
+3. **Try-on** (`app/core/render.py`):
+   - The real product photo is cut out, and the see-through lens area is cleared.
+   - It is mapped onto a **curved, tilted 3D frame front** at true mm size, anchored to the pupils and nose bridge.
+   - It is projected strip by strip with the head pose, so on turned heads the frame foreshortens and wraps instead of acting like a flat sticker.
+   - 3D temple arms are occluded by the face and hair.
+   - Scene relighting, a contact shadow and AO, lens tint/edge/reflection, and matched blur and noise are applied.
+4. **Angles**: add up to 2 more photos (turned head or different light). Every frame re-renders on each one.
+5. **Fit meter**: frame width vs. ideal width, with verdict and band → add to cart.
+
+## Run
+```bash
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m scripts.ingest_catalog      # 448 PIDs -> data/catalog (≈1 min, one-off)
+.venv/bin/uvicorn app.main:app --port 8000       # open http://localhost:8000
+.venv/bin/python -m scripts.benchmark --n 40     # time/cost bar + contact sheet in out/
+```
+Models live in `models/` (`face_landmarker.task`, `selfie_multiclass.tflite`, `canonical_face_model.obj`).
+
+## API
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/session` (`file`, `?gender=`) | analyse selfie → session, face facts, 10 picks |
+| POST | `/api/session/{sid}/photo` | add another angle/light |
+| GET | `/api/tryon/{sid}/{frame_id}?photo=i` | JPEG try-on; headers `X-Render-Ms`, `X-Cost-Paise`, `X-Fit` |
+| GET | `/api/frames?kind=&shape=&rim=&material=&color=&fit_mm=` | filtered catalog (best fit first with `fit_mm`) |
+| GET | `/api/frames/facets` | filter values and counts |
+| GET | `/api/frames/{id}/thumb`, `/texture`, `/lens` | product image, RGBA cut-out and lens mask for live AR |
+| GET | `/api/custom-tryon/{sid}?shape=&rim=&material=&color=&lens=&lens_w=` | photo-real render of a customised design |
+| GET | `/api/canonical` | canonical face mesh for the browser pose fit / occluder |
+| GET | `/api/health`, `/api/samples` | ops / demo |
+
+## Layout
+`app/core/face.py` analysis · `geometry.py` 3D pose · `frames.py` frame model + catalog · `render.py` compositor · `recommend.py` picks · `app/main.py` API · `web/` Lenskart-styled UI · `scripts/` ingest + benchmark.
+
+## Known limits
+- Product photos have no absolute scale. Frame width comes from the frame's width-to-lens-height proportion, with a 40 mm lens-height prior. Real catalogue mm dimensions would replace this directly in `catalog.json`.
+- Faces wearing their own glasses are not de-glassed.
+- Temples are synthesised in the frame colour, not texture-mapped from the side photo.

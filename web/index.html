@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lens AI · Try-On | Lenskart</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121212'/%3E%3Ccircle cx='10' cy='17' r='5' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3Ccircle cx='22' cy='17' r='5' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3C/svg%3E">
+  <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js" } }</script>
+</head>
+
+<body>
+  <header class="topbar">
+    <nav class="nav">
+      <a class="brand" href="/" aria-label="Lenskart home">
+        <svg viewBox="0 0 64 32" aria-hidden="true"><path d="M32 16C24 7 20 3 15 3A13 13 0 0 0 15 29C25 29 39 3 49 3A13 13 0 0 1 49 29C44 29 40 25 32 16Z" fill="none" stroke="currentColor" stroke-width="4"/></svg>lenskart
+      </a>
+      <button id="navHome" class="navtab active">Virtual try-on</button>
+      <button id="navLive" class="navtab">Live try-on</button>
+      <button id="navPicks" class="navtab" hidden>My picks</button>
+      <button id="cart" class="cart" aria-label="View cart"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h16l1 14H3z M8 9V6a4 4 0 0 1 8 0v3"/></svg><span>Cart</span> <b id="cartCount">0</b></button>
+    </nav>
+  </header>
+  <main>
+    <section id="stepUpload">
+      <div class="hero">
+        <div class="hero__copy">
+          <p class="eyebrow">Virtual try-on</p>
+          <h1>Find your<br>perfect pair.</h1>
+          <p class="sub">See how frames look in real time or use a selfie to get 10 picks tailored to your face.</p>
+          <div class="cta-row">
+            <button id="liveBtn" class="btn btn--primary"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h10q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2 M16 10l6-4v12l-6-4"/></svg>Try live</button>
+            <button id="selfieBtn" class="btn btn--ghost"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h4l2-3h6l2 3h4q1 0 1 2v11q0 1-1 1H3q-1 0-1-1V8q0-2 1-2 M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg>Take a selfie</button>
+          </div>
+          <button class="link" id="uploadBtn"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5"/></svg>Upload a photo</button>
+          <input id="fileInput" type="file" accept="image/*" hidden>
+        </div>
+        <div class="feature">
+          <img id="featured" src="/images/253968.png" alt="Amber sunglasses with tortoiseshell frames">
+          <div class="slide-controls">
+            <button aria-label="Previous frame" id="prev"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+            <span id="slideName" aria-live="polite">Tortoise Wayfarer</span>
+            <button aria-label="Next frame" id="next"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="models" hidden>
+        <div><h2>Try on a model</h2><p>Choose a face to preview 10 frames.</p></div>
+        <label>Show frames for <select id="gender"><option value="">Everyone</option><option value="men">Men</option><option value="women">Women</option><option value="kids">Kids</option></select></label>
+      </div>
+      <div id="samples" class="samples"></div>
+    </section>
+    <dialog id="selfieDialog" aria-labelledby="selfieTitle">
+      <button class="close" aria-label="Close camera" id="closeCamera">×</button>
+      <h2 id="selfieTitle">Take a selfie</h2>
+      <p id="selfieHint" role="status"></p>
+      <video id="preview" autoplay muted playsinline hidden></video>
+      <canvas id="still" hidden></canvas>
+      <div class="cta-row">
+        <button id="snap" class="btn btn--primary" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h4l2-3h6l2 3h4q1 0 1 2v11q0 1-1 1H3q-1 0-1-1V8q0-2 1-2 M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg>Take photo</button>
+        <button id="retake" class="btn btn--ghost" hidden>Retake</button>
+        <button id="confirmPhoto" class="btn btn--primary" hidden>Use selfie</button>
+        <button id="fallbackUpload" class="btn btn--ghost" hidden>Upload a photo</button>
+      </div>
+    </dialog>
+    <dialog id="cartDialog" aria-labelledby="cartTitle">
+      <button class="close" aria-label="Close cart" onclick="this.closest('dialog').close()">×</button>
+      <h2 id="cartTitle">Your cart</h2><div id="items"></div>
+    </dialog>
+
+    <!-- Live AR studio -->
+    <section id="studio" class="studio" hidden>
+      <div class="studio__main">
+        <div class="live" id="live">
+          <canvas id="arCanvas"></canvas>
+          <div id="arStatus" class="live__status">
+            <div class="spinner"></div><span>Loading…</span>
+          </div>
+          <div class="live__top">
+            <span id="fitChip" class="chip chip--glass" hidden></span>
+            <span id="poseChip" class="chip chip--glass" hidden></span>
+          </div>
+          <div class="live__light" id="lightBar"></div>
+          <div class="live__bottom">
+            <button id="srcPhotoBtn" aria-label="Choose photo" class="iconbtn" title="Use a photo instead"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5"/></svg></button>
+            <button id="captureBtn" aria-label="Save look to compare" class="capture" title="Capture this look" disabled><span></span></button>
+            <button id="srcCamBtn" aria-label="Use live camera" class="iconbtn" title="Use live camera"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h10q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2 M16 10l6-4v12l-6-4"/></svg></button>
+            <input id="studioFile" type="file" accept="image/*" hidden>
+          </div>
+        </div>
+        <button class="btn btn--ghost" id="freeze" hidden disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h4l2-3h6l2 3h4q1 0 1 2v11q0 1-1 1H3q-1 0-1-1V8q0-2 1-2 M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg>Take a selfie</button>
+        <div class="compare">
+          <div class="compare__head">
+            <h3>Compare looks <span class="muted" id="compareCount">Capture up to 4 looks</span></h3>
+            <button id="clearLooks" class="chip" hidden>Clear</button>
+          </div>
+          <div id="looks" class="looks"></div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="frames">Frames</button>
+          <button class="tab" data-tab="design">Customise</button>
+          <button class="tab" data-tab="scene">Scene &amp; Light</button>
+        </div>
+
+        <div class="tabpane" data-pane="frames">
+          <details class="filter-panel"><summary>Filter frames</summary><div id="filters" class="filters"></div></details>
+          <div class="grid-head"><span id="frameCount" class="muted"></span></div>
+          <div id="frameGrid" class="framegrid"></div>
+          <button id="moreFrames" class="btn btn--ghost sm" hidden>Show more</button>
+        </div>
+
+        <div class="tabpane" data-pane="design" hidden>
+          <p class="muted small">Build your own frame. Every change applies live, so the try-on keeps running.</p>
+          <div class="opt"><label>Shape</label>
+            <div id="optShape" class="chips"></div>
+          </div>
+          <div class="opt"><label>Structure</label>
+            <div id="optRim" class="chips"></div>
+          </div>
+          <div class="opt"><label>Material</label>
+            <div id="optMaterial" class="chips"></div>
+          </div>
+          <div class="opt"><label>Colour</label>
+            <div id="optColor" class="swatches"></div>
+          </div>
+          <div class="opt"><label>Lens width <b id="lensWVal"></b></label><input id="optLensW" type="range" min="44"
+              max="58" step="1" value="52"></div>
+          <div class="opt"><label>Lenses</label>
+            <div id="optLens" class="chips"></div>
+          </div>
+          <div class="designsum" id="designSum"></div>
+        </div>
+
+        <div class="tabpane" data-pane="scene" hidden>
+          <div class="opt"><label>Time of day</label>
+            <div id="optLight" class="chips"></div>
+          </div>
+          <div class="opt"><label>Background</label>
+            <div id="optBg" class="bgs"></div>
+          </div>
+          <label class="btn btn--ghost sm">Upload background<input id="bgFile" type="file" accept="image/*"
+              hidden></label>
+          <div class="opt"><label>Lenses</label>
+            <div id="optLens2" class="chips"></div>
+          </div>
+        </div>
+
+        <div class="current" id="current"></div>
+      </aside>
+    </section>
+
+    <!-- Photo-real 10 picks -->
+    <section id="stepResults" hidden>
+      <div class="profile">
+        <img id="selfieThumb" alt="Your selfie">
+        <div class="profile__facts" id="facts"></div>
+        <div class="profile__actions">
+          <button id="browsePhoto" class="btn btn--ghost sm">Try more on this photo</button>
+          <button id="toLiveBtn" class="btn btn--primary sm">Try live</button>
+          <button id="restartBtn" class="btn btn--ghost sm">New selfie</button>
+        </div>
+      </div>
+      <div id="warnings" class="warnings"></div>
+
+      <div class="viewer">
+        <div class="stage">
+          <img id="stageImg" alt="Try-on">
+          <div id="stageLoading" class="loading">
+            <div class="spinner"></div><span>Fitting frame…</span>
+          </div>
+          <div class="stage__toggle"><button id="holdOrig" class="chip">Hold to compare</button></div>
+          <div id="stageMeta" class="stage__meta"></div>
+        </div>
+        <aside class="detail" id="detail"></aside>
+      </div>
+
+      <div class="angles">
+        <h3>Angles <span class="muted">Add a photo with your head turned to see the frame wrap round your face</span>
+        </h3>
+        <div id="angleRow" class="angle-row"></div>
+      </div>
+
+      <div class="picks-head">
+        <h2>Your 10 picks</h2>
+
+      </div>
+      <div id="picks" class="picks"></div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal__box"><button class="modal__x" id="modalX">×</button><img id="modalImg" alt="">
+      <div id="modalMeta" class="modal__meta"></div>
+    </div>
+  </div>
+  <div role="status" id="toast" class="toast" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+
+</html>
