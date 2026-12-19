@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -70,6 +71,62 @@ class CommunityTests(unittest.TestCase):
                 while host.receive()["type"] != "websocket.close":
                     pass
             self.assertEqual(self.client.post(API + "/nearby", json=HERE).json(), [])
+
+    def test_live_chat_and_private_reports(self):
+        host_id = self.client.cookies[community.COOKIE]
+        with self.socket() as host:
+            host.send_json(dict(type="host", mode="private", title="Choose"))
+            key = host.receive_json()["id"]
+            self.client.cookies.clear()
+            self.client.get(API + "/me")
+            viewer_id = self.client.cookies[community.COOKIE]
+
+            def post(action, **data):
+                return self.client.post(API + "/" + action, json=dict(room=key, **data)).status_code
+
+            self.assertEqual(post("comment", text="Outside"), 403)
+            self.assertEqual(post("report", reason="spam"), 403)
+            with self.socket() as viewer:
+                viewer.send_json(dict(type="join", id=key))
+                self.assertEqual(viewer.receive_json()["comments"], [])
+                host.receive_json()
+                self.assertEqual(post("comment", text="   "), 422)
+                self.assertEqual(post("comment", text="x" * 241), 422)
+                self.assertEqual(post("comment", text="  Nice   frames  "), 200)
+                state = viewer.receive_json()
+                self.assertEqual(state["gain"], 0)
+                item = state["comments"][0]
+                self.assertEqual(item["text"], "Nice frames")
+                self.assertFalse(item["creator"])
+                self.assertNotIn(viewer_id, str(item))
+                self.assertEqual(host.receive_json()["comments"], [item])
+                self.assertEqual(post("comment", text="Too fast"), 429)
+                self.assertEqual(post("comment/1/remove"), 403)
+                self.assertEqual(post("report", reason="invalid"), 422)
+                self.assertEqual(post("report", reason="spam", comment=1), 403)
+                self.assertEqual(post("report", reason="spam", details="Private details"), 200)
+                self.assertEqual(post("report", reason="spam"), 200)
+                self.client.cookies.clear()
+                self.client.cookies.set(community.COOKIE, host_id)
+                self.assertEqual(post("report", reason="spam"), 403)
+                self.assertEqual(post("report", reason="other", comment=1), 200)
+                self.assertEqual(post("comment/1/remove"), 200)
+                self.assertEqual(viewer.receive_json()["comments"], [])
+                self.assertNotIn("Private details", str(host.receive_json()))
+                self.assertEqual(post("report", reason="spam", comment=1), 404)
+                viewer.send_json(dict(type="leave"))
+                self.assertEqual(viewer.receive()["type"], "websocket.close")
+            host.send_json(dict(type="leave"))
+            while host.receive()["type"] != "websocket.close":
+                pass
+        with closing(community.connect()) as db:
+            rows = db.execute("SELECT * FROM reports ORDER BY id").fetchall()
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0]["subject"], host_id)
+            self.assertEqual(rows[0]["details"], "Private details")
+            self.assertNotEqual(rows[0]["session"], key)
+            self.assertEqual(rows[1]["subject"], viewer_id)
+            self.assertEqual(rows[1]["evidence"], "Nice frames")
 
     def test_wallet_and_challenge(self):
         uid = self.client.cookies[community.COOKIE]

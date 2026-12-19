@@ -7,11 +7,12 @@ import os
 import secrets
 import sqlite3
 import time
-from collections import Counter
+from collections import Counter, deque
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from typing import Literal
 
 import h3
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
@@ -47,6 +48,12 @@ def init_db():
             earned INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS activity (
             member TEXT, kind TEXT, event TEXT, day TEXT, PRIMARY KEY(member,kind,event));
+        CREATE TABLE IF NOT EXISTS reports (
+            id INTEGER PRIMARY KEY, session TEXT NOT NULL, title TEXT NOT NULL,
+            reporter TEXT NOT NULL, subject TEXT NOT NULL, target TEXT NOT NULL,
+            reason TEXT NOT NULL, details TEXT NOT NULL, evidence TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP, status TEXT DEFAULT 'pending',
+            UNIQUE(session, reporter, target));
         CREATE TABLE IF NOT EXISTS wallet (
             code TEXT PRIMARY KEY, member TEXT, reward TEXT, used INTEGER DEFAULT 0);
         """)
@@ -104,6 +111,20 @@ class ApplyRequest(BaseModel):
     code: str
 
 
+class RoomRequest(BaseModel):
+    room: str = Field(min_length=32, max_length=32)
+
+
+class CommentRequest(RoomRequest):
+    text: str = Field(min_length=1, max_length=240)
+
+
+class ReportRequest(RoomRequest):
+    reason: Literal["harassment", "inappropriate", "spam", "privacy", "other"]
+    details: str = Field(default="", max_length=500)
+    comment: int | None = Field(default=None, gt=0)
+
+
 @dataclass
 class Room:
     owner: str
@@ -116,6 +137,12 @@ class Room:
     looks: dict = field(default_factory=dict)
     votes: dict = field(default_factory=dict)
     hearts: set = field(default_factory=set)
+    # Keep moderation metadata and the private invite out of public chat records.
+    report_id: str = field(default_factory=lambda: secrets.token_hex(16))
+    comments: dict = field(default_factory=dict)
+    sequence: int = 0
+    last_comment: dict = field(default_factory=dict)
+    posts: deque = field(default_factory=deque)
     current: str = ""
     image: bytes | None = None
     host_queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=1))
@@ -127,7 +154,8 @@ class Room:
     def publish(self):
         counts = Counter(self.votes.values())
         looks = [{**look, "votes": counts[key]} for key, look in self.looks.items()]
-        data = dict(type="state", **self.summary(), looks=looks, current=self.current)
+        data = dict(type="state", **self.summary(), looks=looks, current=self.current,
+                    comments=[item for _, item in self.comments.values()])
         if self.host_queue.full():
             self.host_queue.get_nowait()
         self.host_queue.put_nowait(data)
@@ -298,6 +326,66 @@ def community_router(catalog):
         cell = location.cell()
         return [r.summary() for r in rooms.values() if cell in r.cells and r.image
                 and r.owner != request.cookies.get(COOKIE)]
+
+    def participant(request, key):
+        room = rooms.get(key)
+        uid = request.cookies.get(COOKIE)
+        if not room or (uid != room.owner and uid not in room.viewers):
+            raise HTTPException(403, "Join this live session first.")
+        return room, uid
+
+    @api.post("/comment")
+    async def comment(body: CommentRequest, request: Request):
+        room, uid = participant(request, body.room)
+        text = " ".join(body.text.split())
+        if not text:
+            raise HTTPException(422, "Enter a comment.")
+        now = time.monotonic()
+        while room.posts and now - room.posts[0] >= 1:
+            room.posts.popleft()
+        if len(room.posts) >= 8 or now - room.last_comment.get(uid, -10) < 1.5:
+            raise HTTPException(429, "Wait a moment before commenting again.")
+        with closing(connect()) as db:
+            name = member(db, request.cookies)["name"]
+        room.last_comment[uid] = now
+        room.posts.append(now)
+        room.sequence += 1
+        item = dict(id=room.sequence, name=name, text=text, creator=uid == room.owner)
+        room.comments[room.sequence] = (uid, item)
+        if len(room.comments) > 40:
+            del room.comments[next(iter(room.comments))]
+        room.publish()
+        return {"ok": True}
+
+    @api.post("/comment/{number}/remove")
+    async def remove_comment(number: int, body: RoomRequest, request: Request):
+        room, uid = participant(request, body.room)
+        if uid != room.owner:
+            raise HTTPException(403, "Only the creator can remove comments.")
+        if room.comments.pop(number, None):
+            room.publish()
+        return {"ok": True}
+
+    @api.post("/report")
+    async def report(body: ReportRequest, request: Request):
+        room, uid = participant(request, body.room)
+        subject, target, evidence = room.owner, "creator", None
+        if body.comment is not None:
+            if uid != room.owner:
+                raise HTTPException(403, "Only the creator can report audience comments.")
+            if body.comment not in room.comments:
+                raise HTTPException(404, "This comment is no longer available.")
+            subject, item = room.comments[body.comment]
+            target, evidence = str(body.comment), item["text"]
+        if subject == uid:
+            raise HTTPException(403, "You cannot report yourself.")
+        with closing(connect()) as db, db:
+            db.execute("""INSERT INTO reports
+                (session,title,reporter,subject,target,reason,details,evidence)
+                VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(session, reporter, target) DO NOTHING""",
+                (room.report_id, room.title, uid, subject, target, body.reason,
+                 body.details.strip(), evidence))
+        return {"ok": True}
 
     @api.websocket("/live")
     async def live(ws: WebSocket):

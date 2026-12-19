@@ -40,6 +40,8 @@ Open **Community → Start a live try-on** or select **Go live** in the camera s
 - **Private link** is the default. The invite uses a random room key in the URL fragment. Anyone with the link can join. These rooms never appear in nearby discovery and require no location permission.
 - **Public nearby** uses a resolution-8 H3 cell and a host-selected radius of 0–5 neighbouring rings. Zero covers the host cell alone. One ring normally includes six neighbouring cells. Ring counts measure grid steps, not an exact distance. Discovery and joining both check membership. The app uses browser-reported positions and retains only the host's cell set in server memory. This does not verify physical presence.
 - **Live video** carries the mirrored try-on canvas as JPEG frames over a same-origin WebSocket, up to 720 pixels on the long edge at roughly 8 fps. No microphone or recordings. Viewers receive the latest frame when they fall behind. Rooms stop after one hour, host disconnection or 20 seconds without host data. The room cap is 100 viewers.
+- **Live comments** let viewers and the creator post up to 240 characters at a time. Everyone joining a session sees the last 40 comments still in the room. The server accepts one comment per profile every 1.5 seconds and up to eight per second per room. Creators can remove messages.
+- **Reporting** lets a viewer privately report the creator. A creator can report an audience comment before removing it. One report per profile and target is recorded per session. Ordinary chat disappears when the broadcast ends. Reports keep the reason, optional details, session title, profile references, timestamp and any reported comment text. They do not capture video.
 - **Participation** earns 2 points for joining, 5 for voting and 3 for sending a heart. Each action earns once per viewer and room. Changing a vote moves it to the new frame. Three distinct votes in a day earn 10 bonus points, resetting at midnight India time. Badges unlock at 1, 3 and 10 lifetime votes. Leaderboards use lifetime earnings.
 - **Rewards** cost 10 points for ₹50 credit, 25 for a ₹150 coupon or 40 for 10% off. Redeeming deducts points and stores a coupon. Applying it consumes the coupon for the current in-memory cart. Reloading the page clears the cart and its discount. This is an app-local rewards system with sample prices, without external loyalty, account or checkout integration.
 
@@ -48,6 +50,15 @@ Open **Community → Start a live try-on** or select **Go live** in the camera s
 Use one Uvicorn worker. Active rooms are process-local. Host the page over HTTPS with same-origin WebSocket upgrade support, preserving the request host and scheme. Localhost works for testing. To test sharing locally use two separate browser profiles, one for the host and one for the viewer. A localhost link only works on the same machine.
 
 SQLite stores pseudonymous profiles, activity and rewards in `data/community.sqlite3`. Set `LENSAI_COMMUNITY_DB` to an alternate writable persistent path. An HTTP-only browser cookie identifies a profile. Clearing cookies loses access. A public rollout with real-value rewards would need account identity, abuse prevention, moderation, checkout validation and a shared live transport before scaling beyond one worker.
+
+Reports are queued locally for operator review. There is no automatic suspension or external notification. Use the following query on the community database to read pending reports without exposing browser cookie values. Mark a reviewed report with an update to its status by ID.
+
+```sql
+SELECT r.id, r.created_at, r.title, m.name AS reported_profile,
+       r.target, r.reason, r.details, r.evidence
+FROM reports r JOIN members m ON m.id = r.subject
+WHERE r.status = 'pending' ORDER BY r.id;
+```
 
 ## Flow
 1. **Selfie** (upload, camera, or a sample). The face is analysed once:
