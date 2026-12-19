@@ -133,27 +133,26 @@ AI_POOL = ThreadPoolExecutor(2)
 
 
 @app.post("/api/session/{sid}/portraits")
-async def make_portraits(sid: str, guided: bool = False):
+async def make_portraits(sid: str):
     session = _get(sid)
-    if not AI_ENABLED:
-        raise HTTPException(503, "AWS portraits are not configured on this server.")
-    if not session.portraits or (guided and len(session.portraits) == 1):
+    if not session.portraits:
         if session.generating:
             raise HTTPException(409, "Your studio views are already being prepared.")
         now = time.monotonic()
         AI_RUNS[:] = [t for t in AI_RUNS if t > now - 3600]
-        if len(AI_RUNS) >= AI_LIMIT:
+        if AI_ENABLED and len(AI_RUNS) >= AI_LIMIT:
             raise HTTPException(429, "Hourly AI portrait limit reached. Use the manual angle option.")
-        AI_RUNS.append(now)
+        if AI_ENABLED:
+            AI_RUNS.append(now)
         session.generating = True
         try:
             session.portraits = await asyncio.get_running_loop().run_in_executor(
-                AI_POOL, bedrock.generate, session.photos[0], guided, session.portraits.get("front"))
+                AI_POOL, bedrock.generate, session.photos[0], AI_ENABLED)
         except bedrock.PortraitError as exc:
             raise HTTPException(422, str(exc)) from None
         finally:
             session.generating = False
-    return [{"view": view, "angle": f"AI · {view.title()}", "yaw": round(face.yaw, 1),
+    return [{"view": view, "angle": view.title(), "yaw": round(face.yaw, 1),
              "url": f"/api/session/{sid}/portraits/{view}"} for view, face in session.portraits.items()]
 
 

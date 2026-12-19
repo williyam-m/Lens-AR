@@ -1,4 +1,4 @@
-"""Geometry guides for AWS portrait edits. Coordinates are in camera space."""
+"""Local studio portrait rendering. Coordinates are in camera space."""
 from __future__ import annotations
 
 import cv2
@@ -35,8 +35,8 @@ def studio_crop(face: FaceAnalysis, size: int = 896) -> np.ndarray:
     return cv2.warpAffine(studio, mat, (size, size), borderValue=(249, 249, 249))
 
 
-def turn_guide(face: FaceAnalysis, yaw: int) -> tuple[np.ndarray, np.ndarray]:
-    """Turn the observed 3D face and mark newly revealed surfaces for synthesis.
+def rotate_face(face: FaceAnalysis, yaw: int) -> np.ndarray:
+    """Turn the observed 3D face using only the source texture.
 
     The transform is a yaw around a vertical axis. Projected y stays constant,
     so only a horizontal inverse texture coordinate is needed per pixel.
@@ -88,13 +88,13 @@ def turn_guide(face: FaceAnalysis, yaw: int) -> tuple[np.ndarray, np.ndarray]:
     weight = np.clip(distance / (.11 * width), 0, 1)
     mapping = xx + weight * (inv - xx) + (1 - weight) * outer
     # The near temple is disoccluded. Stretch the strip between the brow
-    # and ear smoothly to seed the inpaint, without repeating the old brow.
+    # and ear smoothly to cover newly visible skin, without repeating the old brow.
     sign = np.sign(yaw)
     near = (pivot[0] - xx) * sign / width
     temple = 70 if yaw > 0 else 300
     edge = (pivot[0] - projected[temple, 0]) * sign / width
     source_edge = (pivot[0] - xyz[temple, 0]) * sign / width
-    fraction = np.clip((near - edge) / (.56 - edge), 0, 1)
+    fraction = np.clip((near - edge) / (.48 - edge), 0, 1)
     # If the selfie already turns away from this side, the strip can be
     # almost entirely background. Sample the visible temple for colour
     # and texture instead. Blend pixels, never opposing coordinates.
@@ -103,35 +103,15 @@ def turn_guide(face: FaceAnalysis, yaw: int) -> tuple[np.ndarray, np.ndarray]:
         donor = -sign
         other = 300 if yaw > 0 else 70
         source_edge = (pivot[0] - xyz[other, 0]) * donor / width
-    seed = pivot[0] - donor * width * (source_edge + fraction * (.56 - source_edge))
+    seed = pivot[0] - donor * width * (source_edge + fraction * (.48 - source_edge) + np.maximum(near - .48, 0))
     brow = projected[[70, 300], 1].mean()
-    blend = np.clip((near - edge) / .09, 0, 1) * np.clip((.64 - near) / .08, 0, 1)
-    blend *= np.clip((yy - brow + .36 * width) / (.23 * width), 0, 1)
-    blend *= np.clip((projected[152, 1] - yy) / (.24 * width), 0, 1)
+    blend = np.clip((near - edge) / .09, 0, 1) * np.clip((.86 - near) / .17, 0, 1)
+    blend *= np.clip((yy - brow + .53 * width) / (.36 * width), 0, 1)
+    blend *= np.clip((projected[152, 1] - yy) / (.38 * width), 0, 1)
     guide = cv2.remap(face.image, mapping.astype(np.float32), yy, cv2.INTER_CUBIC,
                       borderMode=cv2.BORDER_REPLICATE)
 
     texture = cv2.remap(face.image, seed.astype(np.float32), yy, cv2.INTER_CUBIC,
                         borderMode=cv2.BORDER_REPLICATE)
     guide = np.rint(guide + blend[..., None] * (texture.astype(np.float32) - guide)).astype(np.uint8)
-
-    # Reconstruct the old outline, including ears outside the mesh.
-    mask = np.zeros((h, w), np.uint8)
-    original = cv2.convexHull(face.px(np.arange(468)).round().astype(np.int32))
-    cv2.fillConvexPoly(mask, original, 255)
-    cv2.polylines(mask, [original], True, 255, round(.21 * width))
-    contour = cv2.convexHull(projected.round().astype(np.int32))
-    cv2.fillConvexPoly(mask, contour, 0)
-    cv2.polylines(mask, [contour], True, 255, round(.15 * width))
-    # Round the temple repair area up into the hairline.
-    mask[yy < brow - .12 * width] = 0
-    centre = (round(pivot[0] - sign * .38 * width), round(brow + .12 * width))
-    cv2.ellipse(mask, centre, (round(.29 * width), round(.43 * width)), 0, 0, 360, 255, -1)
-    chin = projected[152]
-    cv2.ellipse(mask, (round(pivot[0]), round(chin[1])), (round(.34*width), round(.11*width)),
-                0, 0, 360, 255, -1)
-    features = [33, 133, 263, 362, 61, 291, 17, 1, 4, 70, 300, 105, 334]
-    protected = cv2.convexHull(projected[features].round().astype(np.int32))
-    cv2.fillConvexPoly(mask, protected, 0)
-    cv2.polylines(mask, [protected], True, 0, round(.045 * width))
-    return guide, cv2.GaussianBlur(mask, (0, 0), width * .012)
+    return guide
