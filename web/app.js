@@ -69,6 +69,7 @@ async function loadSamples() {
   $('.models').hidden = !list.length;
   for (const [i, sample] of list.entries()) {
     const button = document.createElement('button');
+    button.dataset.group = sample.group || '';
     const im = new Image();
     im.src = sample.url;
     im.alt = 'Try model ' + (i + 1);
@@ -79,6 +80,15 @@ async function loadSamples() {
     };
     $('#samples').append(button);
   }
+  const filter = $('#gender');
+  filter.onchange = () => {
+    const buttons = $$('#samples button');
+    for (const button of buttons) {
+      button.hidden = !!filter.value && button.dataset.group !== filter.value;
+    }
+    $('#galleryEmpty').hidden = buttons.some(button => !button.hidden);
+  };
+  filter.onchange();
 }
 const slides = [['253968', 'Tortoise Wayfarer'], ['303278', 'Square eyeglasses'], ['301404', 'Wayfarer sunglasses']];
 let slide = 0;
@@ -492,9 +502,8 @@ const tryonUrl = (fid, photo) => `/api/tryon/${state.sid}/${encodeURIComponent(f
 async function startPicks(blob, previewUrl) {
   busy(true);
   const fd = new FormData(); fd.append('file', blob, 'selfie.jpg');
-  const g = $('#gender').value;
   try {
-    const res = await api('/api/session' + (g ? `?gender=${g}` : ''), { method: 'POST', body: fd });
+    const res = await api('/api/session', { method: 'POST', body: fd });
     for (const entry of blobCache.values()) entry.then(({ url }) => URL.revokeObjectURL(url), () => {});
     for (const url of state.selfieUrls) URL.revokeObjectURL(url);
     blobCache.clear();

@@ -277,10 +277,18 @@ def frame_thumb(frame_id: str):
     return Response(encode_jpeg(im, 85), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
 
 
+# Editorial gallery groups for the bundled model photos only.
+SAMPLE_GROUPS = {
+    "face_1.jpg": "women", "face_2.jpg": "women", "face_3.jpg": "women",
+    "face_4.jpg": "women", "face_5.jpg": "men", "face_6.jpg": "women",
+    "face_7.jpg": "women", "face_8.jpg": "kids",
+}
+
+
 @app.get("/api/samples")
 def samples():
     files = sorted(p.name for p in SAMPLE_FACES_DIR.glob("*.jpg"))
-    return [{"name": n, "url": f"/samples/{n}"} for n in files]
+    return [{"name": n, "url": f"/samples/{n}", "group": SAMPLE_GROUPS.get(n)} for n in files]
 
 
 @app.get("/api/health")
