@@ -1,5 +1,7 @@
 # Lens AI: an OS for AI Try-On (Lenskart hackathon)
 
+**[Try Lens AI live](https://lens-ai-18-233-110-163.sslip.io/)**
+
 Lens AI puts photo-real eyewear on the shopper's own selfie. The standard photo renderer uses MediaPipe, OpenCV and NumPy on CPU.
 
 | Bar | Target | Measured (`scripts/benchmark.py`, 320 pairs, laptop CPU) |
