@@ -50,13 +50,28 @@ The live studio works like lenskart.com/compare-looks. It runs **entirely in the
 5. **Fit meter**: frame width vs. ideal width, with verdict and band → add to cart.
 
 ## Run
+A fresh clone runs with 66 generated frames. The raw dataset and generated catalogue are excluded by `.gitignore`. To use the reviewed photo frames, put the product directories under `data/AI_Tryon_Synthetic_Data/PID/` and run ingestion before starting the server. Rebuild older catalogues to replace reflected rims and correct lens anchors, then restart the API.
+
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m scripts.ingest_catalog      # 448 PIDs -> data/catalog (≈1 min, one-off)
+.venv/bin/python -m scripts.ingest_catalog      # optional, 448 product folders yield 334 reviewed frames
 .venv/bin/uvicorn app.main:app --port 8000       # open http://localhost:8000
 .venv/bin/python -m scripts.benchmark --n 40     # time/cost bar + contact sheet in out/
 ```
 Models live in `models/` (`face_landmarker.task`, `selfie_multiclass.tflite`, `canonical_face_model.obj`).
+
+## Verification
+Run these commands from the project root with the server running. The browser suite uses installed Google Chrome, Node 20+ and a simulated camera driven by a bundled model. To use another local server set `BASE_URL`.
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+npm ci --prefix tests/browser
+npm test --prefix tests/browser
+```
+
+The gallery selector filters the bundled portraits using the groups in `app/main.py`. It does not classify uploaded photos. The fit meter gives the central ±3.5 mm half the track so small changes remain visible. The outer bands mark differences up to ±7 mm and beyond, with the marker capped at ±14 mm. The numeric label preserves the actual difference.
+
+Background effects load the multiclass segmenter on demand, with the single-channel model as a fallback. The shader refines uncertain mask edges using camera colours. Live masks smooth small changes between frames.
 
 ## API
 | Method | Path | Purpose |
