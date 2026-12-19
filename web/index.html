@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lens AI · Try-On | Lenskart</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/community.css">
   <link rel="icon"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121212'/%3E%3Ccircle cx='10' cy='17' r='5' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3Ccircle cx='22' cy='17' r='5' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3C/svg%3E">
   <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js" } }</script>
@@ -20,10 +21,86 @@
       <button id="navHome" class="navtab active">Virtual try-on</button>
       <button id="navLive" class="navtab">Live try-on</button>
       <button id="navPicks" class="navtab" hidden>My picks</button>
+      <button id="navCommunity" class="navtab"><span class="signal"></span>Community</button>
       <button id="cart" class="cart" aria-label="View cart"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h16l1 14H3z M8 9V6a4 4 0 0 1 8 0v3"/></svg><span>Cart</span> <b id="cartCount">0</b></button>
     </nav>
   </header>
   <main>
+    <section id="community" hidden>
+      <div class="social-head">
+        <div><p class="eyebrow">Lenskart social</p><h1>Style community</h1>
+          <p>Try frames together. Vote for a favourite and earn Lenskart Points.</p></div>
+        <button id="socialStart" class="btn btn--primary">Start a live try-on</button>
+      </div>
+      <div class="social-links">
+        <button data-page="discover" class="active">Live nearby</button>
+        <button data-page="rewards">Rewards</button>
+        <button data-page="leaders">Leaderboard</button>
+        <strong id="myBalance"></strong>
+      </div>
+      <div class="social-body">
+        <div>
+          <section id="discover">
+            <div id="invitation" hidden><h2>Private invitation</h2><p>Join this live try-on to help choose a frame.</p>
+              <button id="acceptInvite" class="btn btn--primary">Join private live</button></div>
+            <div class="social-row"><h2>Nearby sessions</h2>
+              <button class="btn btn--ghost sm" id="locate">Use my location</button></div>
+            <p id="nearbyHint" role="status">Allow location to find public sessions in your area. Other viewers won’t see your location.</p>
+            <div id="sessions"></div>
+          </section>
+          <section id="rewards" hidden>
+            <h2>Redeem your points</h2>
+            <p>Exchange points for a coupon, then apply it to a cart on this browser.</p>
+            <div id="offers"></div><h3>Your coupons</h3><div id="wallet"></div>
+          </section>
+          <section id="leaders" hidden>
+            <h2>Top stylists</h2><p>Ranked by all-time points earned. Redeeming keeps your rank.</p>
+            <ol id="ranking"></ol>
+          </section>
+        </div>
+        <aside class="style-profile">
+          <p class="eyebrow">Your style profile</p><h3 id="myName"></h3>
+          <div id="badges"></div>
+          <hr><h3>Daily voting challenge</h3>
+          <p>Vote in 3 different sessions for 10 bonus points.</p>
+          <progress id="challengeProgress" max="3" value="0"></progress>
+          <small id="challengeText"></small>
+          <hr><h3>How to earn</h3>
+          <p>Join a live session <b>+2</b></p><p>Vote for a frame <b>+5</b></p><p>Send a heart <b>+3</b></p>
+          <small>Earn once per action in each session. This profile is linked to this browser.</small>
+        </aside>
+      </div>
+    </section>
+    <section id="watch" hidden>
+      <div class="social-row"><h2 id="roomTitle">Joining live…</h2><button id="leaveRoom" class="btn btn--ghost sm">Leave</button></div>
+      <div class="social-body">
+        <div class="stream"><img id="streamImage" alt="Live glasses try-on"><span id="audience"></span></div>
+        <aside class="ballot"><div class="social-row"><h3>Pick your favourite</h3><button class="chip" id="sendHeart" disabled>♡</button></div>
+          <p>Vote once or change your pick as new frames appear.</p>
+          <div id="viewerLooks"></div><p id="earned" role="status"></p>
+        </aside>
+      </div>
+    </section>
+    <dialog id="liveSetup" aria-labelledby="setupTitle">
+      <button class="close" aria-label="Close sharing settings" id="cancelSetup">×</button>
+      <h2 id="setupTitle">Go live</h2>
+      <form id="shareForm">
+        <label>Session title<input id="sessionTitle" maxlength="60" placeholder="Help me choose my frames"></label>
+        <fieldset><legend>Who can watch?</legend>
+          <label><input type="radio" name="mode" value="private" checked> Private link</label>
+          <label><input type="radio" name="mode" value="public"> Public nearby</label>
+        </fieldset>
+        <div id="rings" hidden>
+          <div class="social-row"><label for="radius">Discovery radius</label><strong id="ringLabel"></strong></div>
+          <input type="range" id="radius" min="0" max="5" value="1">
+          <svg id="hexPreview" aria-label="Nearby hexagons included"></svg>
+        </div>
+        <p id="sharingHint"></p>
+        <p>Your try-on video will be shared without audio. Viewers can capture what they see. Sessions end after one hour.</p>
+        <p id="setupError" role="alert"></p>
+        <button class="btn btn--primary" id="startBroadcast">Go live</button>
+      </form>
+    </dialog>
     <section id="stepUpload">
       <div class="hero">
         <div class="hero__copy">
@@ -68,12 +145,18 @@
     </dialog>
     <dialog id="cartDialog" aria-labelledby="cartTitle">
       <button class="close" aria-label="Close cart" onclick="this.closest('dialog').close()">×</button>
-      <h2 id="cartTitle">Your cart</h2><div id="items"></div>
+      <h2 id="cartTitle">Your cart</h2><div id="items"></div><div id="cartReward"></div>
     </dialog>
 
     <!-- Live AR studio -->
     <section id="studio" class="studio" hidden>
       <div class="studio__main">
+        <div class="social-row" id="broadcastTools" hidden>
+          <button class="btn btn--primary sm" id="goLive">Go live</button>
+          <div id="onAir" hidden><strong id="hostStats"></strong>
+            <button class="chip" id="shareLink">Copy link</button>
+            <button class="chip" id="endBroadcast">End live</button></div>
+        </div>
         <div class="live" id="live">
           <canvas id="arCanvas"></canvas>
           <div id="arStatus" class="live__status">
@@ -92,6 +175,7 @@
           </div>
         </div>
         <button class="btn btn--ghost" id="freeze" hidden disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h4l2-3h6l2 3h4q1 0 1 2v11q0 1-1 1H3q-1 0-1-1V8q0-2 1-2 M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg>Take a selfie</button>
+        <section id="hostVotes" hidden><h3>Audience favourites</h3><div id="hostLooks"></div></section>
         <div class="compare">
           <div class="compare__head">
             <h3>Compare looks <span class="muted" id="compareCount">Capture up to 4 looks</span></h3>

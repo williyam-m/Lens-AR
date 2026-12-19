@@ -1,3 +1,4 @@
+import { setupCommunity } from './js/community.js';
 import { setupSelfie } from './js/selfie.js';
 // Lens AI front-end.
 //  * Live studio: camera/photo -> on-device 3D try-on, instant frame/design/lens/light/background swaps,
@@ -27,12 +28,13 @@ async function api(url, opts) {
   if (!r.ok) { let d; try { d = (await r.json()).detail; } catch { d = r.statusText; } throw new Error(d || 'Request failed'); }
   return r.json();
 }
+let community;
 function renderCart() {
   $('#cartCount').textContent = state.cart.length;
   $('#items').textContent = state.cart.length ? '' : 'Your cart is empty.';
-  state.cart.forEach((name, index) => {
+  state.cart.forEach(({ name, price }, index) => {
     const row = document.createElement('p');
-    row.textContent = name;
+    row.textContent = name + ' · ' + inr(price);
     const remove = document.createElement('button');
     remove.className = 'link';
     remove.textContent = 'Remove';
@@ -40,15 +42,20 @@ function renderCart() {
     row.append(remove);
     $('#items').append(row);
   });
+  community?.cartOffers();
 }
-function addToCart(name) {
-  state.cart.push(name);
+function addToCart(name, price) {
+  state.cart.push({ name, price });
   renderCart();
   toast(name + ' added to cart');
 }
-$('#cart').onclick = () => { renderCart(); $('#cartDialog').showModal(); };
+$('#cart').onclick = () => { renderCart(); $('#cartDialog').showModal(); community.refresh().then(renderCart).catch(() => {}); };
 
 function show(view) {
+  community?.stop();
+  $('#community').hidden = view !== 'community';
+  $('#watch').hidden = view !== 'watch';
+  $('#navCommunity').classList.toggle('active', ['community', 'watch'].includes(view));
   $('#stepUpload').hidden = view !== 'home';
   $('#studio').hidden = view !== 'studio';
   $('#stepResults').hidden = view !== 'picks';
@@ -100,6 +107,7 @@ function changeSlide(direction) {
 }
 $('#prev').onclick = () => changeSlide(-1);
 $('#next').onclick = () => changeSlide(1);
+$('.brand').onclick = e => { e.preventDefault(); show('home'); };
 $('#navHome').onclick = () => show('home');
 $('#uploadBtn').onclick = () => $('#fileInput').click();
 function acceptPhoto(file) { return startPicks(file, URL.createObjectURL(file)); }
@@ -171,6 +179,8 @@ async function useImage(url) {
   afterSource();
 }
 function resetFace() {
+  community?.stop();
+  $('#broadcastTools').hidden = true;
   S.face = S.source = null;
   $('#freeze').hidden = true;
   S._calibratedOnce = false;
@@ -178,6 +188,7 @@ function resetFace() {
   $('#poseChip').hidden = $('#fitChip').hidden = true;
 }
 function afterSource() {
+  $('#broadcastTools').hidden = S.source !== 'camera';
   $('#freeze').hidden = S.source !== 'camera';
   $('#freeze').disabled = !S.face;
   if (S.mode === 'catalog' && S.frames.length && (!S.frame || !S.userPicked)) selectFrame(S.frames[0], false);
@@ -409,19 +420,25 @@ async function selectFrame(f, byUser = true) {
   $('#captureBtn').disabled = !S.face || !studio.parts;
 }
 
+function customPrice() {
+  return 1500 + (S.design.material === 'titanium' ? 2500 : S.design.material === 'metal' ? 1000 : 0);
+}
 function renderCurrent() {
   const el = $('#current');
   if (S.mode === 'design') {
     const d = S.design;
     el.innerHTML = `<div><b>Custom ${esc(d.colorName)} ${d.shape}</b><span class="muted">${d.material} · ${d.rim} rim · ${LENSES[studio?.lensKey || 'clear'].label}</span></div>
-      <div class="price">${inr(1500 + (d.material === 'titanium' ? 2500 : d.material === 'metal' ? 1000 : 0))}</div>
+      <div class="price">${inr(customPrice())}</div>
       <button class="btn btn--primary" id="buyCur">Add to cart</button>`;
   } else if (S.frame) {
     const f = S.frame;
     el.innerHTML = `<img src="${f.thumb_url}" alt=""><div><b>${esc(f.name)}</b><span class="muted">${f.band} · ${f.width} mm</span><div class="price">${inr(f.price)}</div></div>
       <button class="btn btn--primary" id="buyCur">Add to cart</button>`;
   } else { el.innerHTML = ''; return; }
-  $('#buyCur').onclick = () => addToCart(S.mode === 'design' ? 'Custom frame' : S.frame.name);
+  $('#buyCur').onclick = () => {
+    const { title, price } = describeLook();
+    addToCart(title, price);
+  };
 }
 
 // ---------------- capture & compare looks ----------------
@@ -429,7 +446,7 @@ function describeLook() {
   const lightLabel = LIGHT_PRESETS[studio.light].label;
   if (S.mode === 'design') {
     const d = S.design;
-    return { kind: 'design', design: { ...d, lens: studio.lensKey }, title: `Custom ${d.colorName} ${d.shape}`, sub: `${d.material} · ${d.rim} rim · ${lightLabel}`, price: null };
+    return { kind: 'design', design: { ...d, lens: studio.lensKey }, title: `Custom ${d.colorName} ${d.shape}`, sub: `${d.material} · ${d.rim} rim · ${lightLabel}`, price: customPrice() };
   }
   return { kind: 'catalog', frame: S.frame, title: S.frame.name, sub: `${S.frame.band} · ${lightLabel}`, price: S.frame.price };
 }
@@ -462,7 +479,7 @@ function renderLooks() {
     el.querySelector('.look__x').onclick = () => { S.looks = S.looks.filter((x) => x !== L); renderLooks(); };
     el.querySelector('[data-a=wear]').onclick = () => wearLook(L);
     el.querySelector('[data-a=hd]').onclick = () => photoReal(L);
-    el.querySelector('[data-a=buy]').onclick = () => addToCart(L.title);
+    el.querySelector('[data-a=buy]').onclick = () => addToCart(L.title, L.price);
     box.append(el);
   }
   $('.compare').hidden = !S.looks.length;
@@ -625,7 +642,7 @@ function renderDetail(f) {
     <button class="btn btn--primary" id="addCart">Add to cart</button>
     <button class="btn btn--ghost" id="liveThis">Try this frame live</button>
     <button class="btn btn--ghost" id="dlBtn">Download try-on photo</button>`;
-  $('#addCart').onclick = () => addToCart(f.name);
+  $('#addCart').onclick = () => addToCart(f.name, f.price);
   $('#liveThis').onclick = async () => { await openStudio({ camera: true }); if (studio?.src) selectFrame(f); };
   $('#dlBtn').onclick = () => { const a = document.createElement('a'); a.href = $('#stageImg').src; a.download = `lenskart-tryon-${f.id}.jpg`; a.click(); };
 }
@@ -669,6 +686,10 @@ $('#browsePhoto').onclick = async () => {
 };
 $('#toLiveBtn').onclick = () => openStudio({ camera: true });
 
+community = setupCommunity({
+  show, openCamera: () => openStudio({ camera: true }), studio: () => studio,
+  api, toast, cart: state.cart, renderCart,
+});
 loadSamples().catch(() => { });
 
 // Test hook for automated end-to-end checks (headless browsers have no camera).
