@@ -226,6 +226,30 @@ def _rim_thickness_px(alpha: np.ndarray) -> float:
     return float(2 * np.percentile(dt[m > 0], 90))
 
 
+def clean_lower_edge(tex: np.ndarray, lens: np.ndarray) -> int:
+    """Remove studio floor reflections below the rims, returning the crop height."""
+    h, w = lens.shape
+    alpha = tex[..., 3]
+    # A long, sparse tail after BOTH lens openings is a reflection. Find
+    # the contact point from the last broad row of the actual bottom rims.
+    ys = np.flatnonzero((lens > 128).any(axis=1))
+    if ys.size and ys[-1] < h * .88:
+        rows = np.count_nonzero(alpha > 64, axis=1)
+        broad = np.flatnonzero(rows > w * .14)
+        if broad.size and ys[-1] <= broad[-1] < h * .91:
+            end = int(broad[-1]) + 2
+            if rows[end:].max(initial=0) < w * .1:
+                return end
+
+    # Shallow grey contact shadows touch the rim and otherwise survive
+    # connected-component cleanup. Protect the opaque and coloured rim.
+    edge = tex[-max(3, w // 90):]
+    rgb = edge[..., :3]
+    grey = (np.ptp(rgb, axis=2) < 10) & (rgb.min(axis=2) > 165)
+    edge[grey, 3] = 0
+    return h
+
+
 def process_pid(pid_dir: Path) -> dict | None:
     cands = sorted(p for p in pid_dir.iterdir() if _CANDIDATE.search(p.name) and p.suffix.lower() in
                    (".png", ".jpg", ".jpeg", ".webp"))
@@ -293,7 +317,9 @@ def process_pid(pid_dir: Path) -> dict | None:
     tex = cv2.resize(tex, (TEX_W, th), interpolation=cv2.INTER_AREA)
     lens_r = cv2.resize(lens, (TEX_W, th), interpolation=cv2.INTER_AREA)
 
-    if holes:
+    # Tinted frames can have a single small opening above the bridge. It is
+    # not a lens and must not determine the scale or vertical pupil anchor.
+    if len(holes) == 2 and not sunglass:
         hb = [cv2.boundingRect(hh) for hh in holes]
         lens_w_px = float(np.mean([b[2] for b in hb]))
         lens_h_px = float(np.mean([b[3] for b in hb]))
@@ -304,6 +330,12 @@ def process_pid(pid_dir: Path) -> dict | None:
         lens_w_px, lens_h_px, bridge_px = 0.42 * w, 0.8 * crop.shape[0], 0.12 * w
         lens_cy = 0.5
         shape, aspect, fill = "wayfarer", 1.3, 0.85
+
+    if not sunglass:
+        # Keep the same pixel-to-mm scale and pupil row after trimming.
+        end = clean_lower_edge(tex, lens_r)
+        lens_cy *= th / end
+        tex, lens_r = tex[:end], lens_r[:end]
 
     return {
         "pid": pid_dir.name, "source_image": str(path.relative_to(SRC)), "score": round(score, 3),
@@ -350,6 +382,9 @@ def main() -> None:
     catalog = []
     for r, w_est in zip(results, raw_w):
         pid = r["pid"]
+        price = int(rng.choice([1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500]))
+        if pid in EXCLUDED_PHOTO_IDS:
+            continue
         width_mm = float(np.clip(w_est, 118, 152))
         k = width_mm / r["src_w_px"]
         lens_w, lens_h, bridge = r["lens_w_px"] * k, r["lens_h_px"] * k, r["bridge_px"] * k
@@ -384,9 +419,6 @@ def main() -> None:
         lens_rgb = np.array(r["lens_rgb"], np.float32) / 255
         tint = tuple(float(v) for v in np.clip(lens_rgb / max(lens_rgb.max(), 1e-3), 0.25, 1.0)) \
             if r["sunglass"] else (0.86, 0.92, 0.97)
-        price = int(rng.choice([1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500]))
-        if pid in EXCLUDED_PHOTO_IDS:
-            continue
         catalog.append({
             "id": pid, "name": f"Lenskart {r['shape'].replace('-', ' ').title()} {cname} {pid}",
             "brand": "John Jacobs" if price >= 4500 else ("Vincent Chase" if price >= 2500 else "Lenskart Air"),

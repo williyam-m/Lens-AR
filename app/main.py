@@ -146,10 +146,10 @@ async def tryon(sid: str, frame_id: str, photo: int = 0):
 
 
 def _frame_json(f) -> dict:
-    d = {**f.public(), "thumb_url": f"/api/frames/{f.id}/thumb", "has_texture": bool(f.texture)}
+    d = {**f.public(), "thumb_url": f"/api/frames/{f.id}/thumb?v=2", "has_texture": bool(f.texture)}
     if f.texture:
-        d["texture_url"] = f"/api/frames/{f.id}/texture"
-        d["lens_url"] = f"/api/frames/{f.id}/lens"
+        d["texture_url"] = f"/api/frames/{f.id}/texture?v=2"
+        d["lens_url"] = f"/api/frames/{f.id}/lens?v=2"
     return d
 
 
@@ -257,7 +257,7 @@ def frame_fit(sid: str, frame_id: str):
     f = CATALOG.get(frame_id)
     if f is None:
         raise HTTPException(404, "Unknown frame")
-    return {**f.public(), "fit": fit_report(s.photos[0], f), "thumb_url": f"/api/frames/{f.id}/thumb"}
+    return {**f.public(), "fit": fit_report(s.photos[0], f), "thumb_url": f"/api/frames/{f.id}/thumb?v=2"}
 
 
 @app.get("/api/frames/{frame_id}/thumb")
