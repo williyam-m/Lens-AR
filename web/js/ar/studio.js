@@ -348,7 +348,7 @@ export class Studio {
   async setLook(look) {
     const token = ++this._frameToken;
     let asset;
-    if (look.type === 'catalog') {
+    if (look.type === 'catalog' && look.frame.texture_url) {
       const f = look.frame;
       const [front, lens] = await Promise.all([loadImage(f.texture_url), loadImage(f.lens_url)]);
       if (token !== this._frameToken) return; // a newer selection won
@@ -362,7 +362,7 @@ export class Studio {
         baseColor: hexRGB(f.color), material: f.material, sunglass, rim: f.rim,
       };
     } else {
-      const d = look.design;
+      const d = look.design ?? look.frame;
       const a = drawFrame(d);
       asset = { ...a, material: d.material, sunglass: false, rim: d.rim };
     }

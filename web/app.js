@@ -339,7 +339,12 @@ function applyDesign() {
 
 // ---------------- catalogue ----------------
 async function loadFacets() {
-  const f = await api('/api/frames/facets');
+  let f = await api('/api/frames/facets');
+  S.catalogSource = 'photo';
+  if (!f.kind.length) {
+    S.catalogSource = 'procedural';
+    f = await api('/api/frames/facets?source=procedural');
+  }
   const rows = [['kind', 'kind'], ['shape', 'shape'], ['rim', 'rim'], ['material', 'material'], ['color', 'color_name']];
   $('#filters').innerHTML = '';
   for (const [key, facet] of rows) {
@@ -360,7 +365,7 @@ let frameRequest = 0;
 async function loadFrames(reset) {
   const request = ++frameRequest;
   if (reset) { S.offset = 0; S.frames = []; if (!$('#filters').children.length) await loadFacets(); }
-  const q = new URLSearchParams({ source: 'photo', limit: 30, offset: S.offset });
+  const q = new URLSearchParams({ source: S.catalogSource, limit: 30, offset: S.offset });
   for (const [k, v] of Object.entries(S.filters)) if (v) q.set(k, v);
   if (S.fitSort && S.face?.calibrated) q.set('fit_mm', S.face.idealMm.toFixed(1));
   const res = await api('/api/frames?' + q);
@@ -621,8 +626,7 @@ function renderDetail(f) {
     <button class="btn btn--ghost" id="liveThis">Try this frame live</button>
     <button class="btn btn--ghost" id="dlBtn">Download try-on photo</button>`;
   $('#addCart').onclick = () => addToCart(f.name);
-  $('#liveThis').hidden = !f.texture_url;
-  $('#liveThis').onclick = async () => { await openStudio({ camera: true }); if (f.texture_url) selectFrame(f); };
+  $('#liveThis').onclick = async () => { await openStudio({ camera: true }); if (studio?.src) selectFrame(f); };
   $('#dlBtn').onclick = () => { const a = document.createElement('a'); a.href = $('#stageImg').src; a.download = `lenskart-tryon-${f.id}.jpg`; a.click(); };
 }
 
@@ -661,7 +665,7 @@ $('#restartBtn').onclick = () => show('home');
 $('#browsePhoto').onclick = async () => {
   const frame = state.picks.find(f => f.id === state.active);
   await openStudio({ image: state.selfieUrls[state.photo] });
-  if (frame?.texture_url && studio?.src) selectFrame(frame);
+  if (frame && studio?.src) selectFrame(frame);
 };
 $('#toLiveBtn').onclick = () => openStudio({ camera: true });
 
