@@ -2,6 +2,7 @@
 import io
 import json
 import unittest
+import numpy as np
 from unittest.mock import patch
 
 from botocore.exceptions import ClientError
@@ -29,6 +30,9 @@ class ModelStub:
         data = json.loads(body)
         if modelId == bedrock.REMOVE:
             self.wearing = self.stuck
+        elif modelId == bedrock.GENERATOR:
+            assert data["mode"] == "image-to-image" and 0 < data["strength"] < .5
+            assert "mask" not in data
         else:
             assert modelId == bedrock.INPAINT and data["mask"]
         return {"body": io.BytesIO(json.dumps({"images": [data["image"]]}).encode())}
@@ -71,7 +75,7 @@ class TestPortraits(unittest.TestCase):
             self.assertGreater(views[2]["yaw"], 19)
             self.assertEqual(self.client.post(self.url).json(), views)
             self.assertEqual(models.calls[:3], [bedrock.VISION, bedrock.REMOVE, bedrock.VISION])
-            self.assertCountEqual(models.calls[3:], [bedrock.INPAINT, bedrock.VISION] * 2)
+            self.assertCountEqual(models.calls[3:], [bedrock.INPAINT, bedrock.GENERATOR, bedrock.VISION] * 2)
         for view in views:
             raw = self.client.get(view["url"])
             self.assertEqual(raw.status_code, 200)
@@ -85,6 +89,14 @@ class TestPortraits(unittest.TestCase):
             self.assertEqual(len(rendered), 2)
         angle = self.client.post(f"/api/session/{self.sid}/photo", files=self.file)
         self.assertEqual(angle.json()["index"], 1)
+
+    def test_reject_shifted_generation(self):
+        source = bedrock.analyze(bedrock.decode_image(self.file["file"][1]))
+        rgb = bedrock.studio_crop(source)
+        shifted = np.roll(rgb, 70, axis=1)
+        with patch.object(bedrock, "edit", return_value=shifted):
+            with self.assertRaisesRegex(bedrock.PortraitError, "shifted"):
+                bedrock.generate_side(None, rgb, "right", "short")
 
     def test_glasses_still_visible(self):
         models = ModelStub(wearing=True, stuck=True)

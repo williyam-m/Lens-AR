@@ -36,10 +36,10 @@ The live studio works like lenskart.com/compare-looks. It runs **entirely in the
 With AWS enabled, select **Generate AI views** to send the first selfie to Bedrock. Use one well-lit, front-facing face. The three previews are labelled front, turned right and turned left from the wearer's perspective, following the examples in `data/AI_Tryon_Synthetic_Data/AR-TryOn-Output.pdf`.
 
 1. Amazon Nova 2 Lite checks the studio crop for existing eyewear. Stability AI Search and Replace removes detected glasses, and Nova checks the result before fitting.
-2. The server projects the observed 3D face mesh to a target of 34° on each side. When one temple is hidden, the visible temple supplies texture for the repair. Stability AI Inpaint fills newly visible areas. The compositor protects the eyes, nose and mouth. MediaPipe checks direction and Nova checks for glasses again.
+2. The server projects the observed 3D face mesh to a target of 34° on each side. When one temple is hidden, the visible temple supplies texture for the repair. Stability AI Inpaint fills newly visible areas. Stable Diffusion 3.5 Large generates a full 1024×1024 portrait from this posed reference in image-to-image mode. The server rejects large landmark shifts and blends back the original posed eyes, nose and mouth. MediaPipe checks direction and Nova checks for glasses again.
 3. The session caches verified bare portraits. Frame swaps use the existing catalogue renderer locally. The AI views have separate cache keys and do not consume manual photo slots.
 
-The server uses AWS SDK credentials. For accounts with mandatory MFA, use an MFA-authenticated CLI profile. No AWS credentials belong in browser code. Enable the feature with `LENSAI_BEDROCK=1` before starting Uvicorn. Region defaults to `us-east-1` via `LENSAI_BEDROCK_REGION`. The server requires access to the following US inference profiles and their underlying models.
+The server uses AWS SDK credentials. For accounts with mandatory MFA, use an MFA-authenticated CLI profile. No AWS credentials belong in browser code. Enable the feature with `LENSAI_BEDROCK=1` before starting Uvicorn. Region defaults to `us-east-1` via `LENSAI_BEDROCK_REGION`. Image generation needs direct access to `stability.sd3-5-large-v1:0` in `us-west-2` (override with `LENSAI_GENERATOR_REGION`). Bedrock lists this model as legacy. Verify access before deployment. The other steps use the following US inference profiles and their underlying models.
 
 - `us.amazon.nova-2-lite-v1:0`
 - `us.stability.stable-image-search-replace-v1:0`
@@ -52,7 +52,7 @@ aws login --profile lens-ai --region us-east-1
 AWS_PROFILE=lens-ai LENSAI_BEDROCK=1 .venv/bin/python -m uvicorn app.main:app --port 8372
 ```
 
-AWS calls incur charges. A successful run uses three vision checks and two inpainting calls, plus a removal call and one more check if glasses are detected. The default ceiling is 20 generation attempts per worker per rolling hour, configurable via `LENSAI_PORTRAITS_PER_HOUR`. Use authenticated access and budget controls before enabling on a public server. The selfie and edited portraits are sent to AWS for processing. AI views are estimates and may change appearance. Failed checks leave the original and manual views available.
+AWS calls incur charges. A successful run uses three vision checks, two inpainting calls and two image generation calls, plus a removal call and one more check if glasses are detected. The default ceiling is 20 generation attempts per worker per rolling hour, configurable via `LENSAI_PORTRAITS_PER_HOUR`. Use authenticated access and budget controls before enabling on a public server. The selfie and edited portraits are sent to AWS for processing. AI views are estimates and may change appearance. Failed checks leave the original and manual views available.
 
 ## Social Live & Style Community
 
