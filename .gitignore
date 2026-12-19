@@ -5,3 +5,5 @@ __pycache__/
 out/
 data/catalog/
 data/AI_Tryon_Synthetic_Data/
+
+data/community.sqlite3*

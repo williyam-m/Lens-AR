@@ -30,6 +30,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from app.config import (MAX_PHOTOS_PER_SESSION, MAX_SESSIONS, MAX_UPLOAD_BYTES, MODELS_DIR,  # noqa: E402
                         RENDER_WORKERS, SAMPLE_FACES_DIR, SESSION_TTL_S, VCPU_INR_PER_HOUR, WEB_DIR)
+from app.community import community_router  # noqa: E402
 from app.core.face import FaceAnalysis, FaceNotFound, analyze  # noqa: E402
 from app.core.frames import SIZE_BANDS, load_catalog  # noqa: E402
 from app.core.imageio import ImageDecodeError, decode_image, encode_jpeg  # noqa: E402
@@ -39,6 +40,7 @@ from app.core.render import render  # noqa: E402
 log = logging.getLogger("lensai")
 app = FastAPI(title="Lens AI", version="1.0", description="Zero-LLM photo-real eyewear try-on")
 CATALOG = load_catalog()
+app.include_router(community_router(CATALOG))
 POOL = ThreadPoolExecutor(RENDER_WORKERS)
 
 
