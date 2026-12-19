@@ -50,6 +50,11 @@ async function run(browser) {
     assert.equal(Math.sign(Math.round(fit.offset * 10)), Math.sign(fit.value));
   }
   await checkWidth();
+  await page.locator('#angleRow input').setInputFiles(require('node:path').resolve(__dirname, '../../data/sample_faces/face_5.jpg'));
+  await page.waitForSelector('#angleRow button:nth-child(2).active');
+  await page.waitForSelector('#dlBtn:enabled');
+  await page.click('#angleRow button:first-child');
+  await page.waitForSelector('#dlBtn:enabled');
   await click('addCart');
   await click('cart');
   await page.click('#items button');

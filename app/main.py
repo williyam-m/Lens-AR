@@ -31,7 +31,6 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from app.config import (MAX_PHOTOS_PER_SESSION, MAX_SESSIONS, MAX_UPLOAD_BYTES, MODELS_DIR,  # noqa: E402
                         RENDER_WORKERS, SAMPLE_FACES_DIR, SESSION_TTL_S, VCPU_INR_PER_HOUR, WEB_DIR)
 from app.community import community_router  # noqa: E402
-from app.core import bedrock  # noqa: E402
 from app.core.face import FaceAnalysis, FaceNotFound, analyze  # noqa: E402
 from app.core.frames import SIZE_BANDS, load_catalog  # noqa: E402
 from app.core.imageio import ImageDecodeError, decode_image, encode_jpeg  # noqa: E402
@@ -39,7 +38,7 @@ from app.core.recommend import recommend  # noqa: E402
 from app.core.render import render  # noqa: E402
 
 log = logging.getLogger("lensai")
-app = FastAPI(title="Lens AI", version="1.0", description="Eyewear try-on with optional Bedrock portrait editing")
+app = FastAPI(title="Lens AI", version="1.0", description="Eyewear try-on")
 CATALOG = load_catalog()
 app.include_router(community_router(CATALOG))
 POOL = ThreadPoolExecutor(RENDER_WORKERS)
@@ -54,9 +53,7 @@ class Session:
     photos: list[FaceAnalysis] = field(default_factory=list)
     picks: list[str] = field(default_factory=list)
     created: float = field(default_factory=time.time)
-    cache: dict = field(default_factory=dict)   # (photo or studio view, frame) -> (jpeg, meta)
-    portraits: dict[str, FaceAnalysis] = field(default_factory=dict)
-    generating: bool = False
+    cache: dict = field(default_factory=dict)   # (photo, frame) -> (jpeg, meta)
 
 
 SESSIONS: "OrderedDict[str, Session]" = OrderedDict()
@@ -112,7 +109,7 @@ async def create_session(file: UploadFile = File(...), gender: str | None = Quer
     SESSIONS[sid] = Session(photos=[fa], picks=[p["frame"].id for p in picks])
     while len(SESSIONS) > MAX_SESSIONS:
         SESSIONS.popitem(last=False)
-    return {"session": sid, "ai_enabled": AI_ENABLED, "photo": _photo_json(fa, 0, cpu), "picks": [_pick_json(p) for p in picks],
+    return {"session": sid, "photo": _photo_json(fa, 0, cpu), "picks": [_pick_json(p) for p in picks],
             "size_bands": [{"name": n, "min": lo, "max": hi} for n, lo, hi in SIZE_BANDS]}
 
 
@@ -126,56 +123,16 @@ async def add_photo(sid: str, file: UploadFile = File(...)):
     return _photo_json(fa, len(s.photos) - 1, cpu)
 
 
-AI_ENABLED = os.getenv("LENSAI_BEDROCK") == "1"
-AI_LIMIT = int(os.getenv("LENSAI_PORTRAITS_PER_HOUR", "20"))
-AI_RUNS: list[float] = []
-AI_POOL = ThreadPoolExecutor(2)
-
-
-@app.post("/api/session/{sid}/portraits")
-async def make_portraits(sid: str):
-    session = _get(sid)
-    if not session.portraits:
-        if session.generating:
-            raise HTTPException(409, "Your studio views are already being prepared.")
-        now = time.monotonic()
-        AI_RUNS[:] = [t for t in AI_RUNS if t > now - 3600]
-        if AI_ENABLED and len(AI_RUNS) >= AI_LIMIT:
-            raise HTTPException(429, "Hourly AI portrait limit reached. Use the manual angle option.")
-        if AI_ENABLED:
-            AI_RUNS.append(now)
-        session.generating = True
-        try:
-            session.portraits = await asyncio.get_running_loop().run_in_executor(
-                AI_POOL, bedrock.generate, session.photos[0], AI_ENABLED)
-        except bedrock.PortraitError as exc:
-            raise HTTPException(422, str(exc)) from None
-        finally:
-            session.generating = False
-    return [{"view": view, "angle": view.title(), "yaw": round(face.yaw, 1),
-             "url": f"/api/session/{sid}/portraits/{view}"} for view, face in session.portraits.items()]
-
-
-@app.get("/api/session/{sid}/portraits/{view}")
-def bare_portrait(sid: str, view: str):
-    face = _get(sid).portraits.get(view)
-    if face is None:
-        raise HTTPException(404, "Unknown studio view")
-    return Response(encode_jpeg(face.image), media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
-
-
 @app.get("/api/tryon/{sid}/{frame_id}")
-async def tryon(sid: str, frame_id: str, photo: int = 0, view: str | None = None):
+async def tryon(sid: str, frame_id: str, photo: int = 0):
     s = _get(sid)
     f = CATALOG.get(frame_id)
     if f is None:
         raise HTTPException(404, "Unknown frame")
     if not 0 <= photo < len(s.photos):
         raise HTTPException(404, "Unknown photo")
-    face = s.portraits.get(view) if view is not None else s.photos[photo]
-    if face is None:
-        raise HTTPException(404, "Generate this studio view first")
-    key = (view if view is not None else photo, frame_id)
+    face = s.photos[photo]
+    key = (photo, frame_id)
     if key not in s.cache:
         def job():
             r = render(face, f)

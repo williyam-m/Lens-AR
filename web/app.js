@@ -522,40 +522,6 @@ $('#modal').onclick = (e) => { if (e.target.id === 'modal') $('#modal').hidden =
 // =============================================================================================
 // 10 photo-real picks (selfie flow)
 // =============================================================================================
-function tryonUrl(fid, photo) {
-  const view = state.photos[photo].view;
-  const query = view ? 'view=' + view : 'photo=' + state.photos[photo].index;
-  return `/api/tryon/${state.sid}/${encodeURIComponent(fid)}?${query}`;
-}
-
-function viewStatus(text) {
-  $('#aiStatus').hidden = !text;
-  $('#aiStatus').textContent = text;
-}
-
-$('#generateViews').onclick = async () => {
-  const sid = state.sid;
-  $('#generateViews').disabled = true;
-  viewStatus('Preparing the portrait and generating both turns… You can keep browsing frames.');
-  try {
-    const views = await api('/api/session/' + sid + '/portraits', { method: 'POST' });
-    if (state.sid !== sid) return;
-    const additions = views.filter(v => !state.photos.some(p => p.view === v.view));
-    state.photos.push(...additions);
-    state.selfieUrls.push(...additions.map(v => v.url));
-    $('#generateViews').hidden = true;
-    $('#aiNotice').hidden = true;
-    $('#aiHeading').textContent = 'Studio views';
-    $('#aiDescription').textContent = 'Choose another frame to update all three views. Side angles are estimates.';
-    viewStatus('');
-    switchPhoto(state.photos.findIndex(p => p.view === 'front'));
-  } catch (e) {
-    if (state.sid !== sid) return;
-    $('#generateViews').disabled = false;
-    viewStatus(e.message);
-  }
-};
-
 async function startPicks(blob, previewUrl) {
   busy(true);
   const fd = new FormData(); fd.append('file', blob, 'selfie.jpg');
@@ -565,12 +531,6 @@ async function startPicks(blob, previewUrl) {
     for (const url of state.selfieUrls) URL.revokeObjectURL(url);
     blobCache.clear();
     Object.assign(state, { sid: res.session, picks: res.picks, photos: [res.photo], selfieUrls: [previewUrl], photo: 0 });
-    $('#aiHeading').textContent = 'See both sides';
-    $('#aiDescription').textContent = 'Preview both sides using a 3D mesh of your selfie.';
-    $('#aiNotice').hidden = !res.ai_enabled;
-    $('#generateViews').hidden = false;
-    $('#generateViews').disabled = false;
-    viewStatus(res.ai_enabled ? '' : 'For best results, use a selfie without glasses.');
     showResults();
   } catch (e) { URL.revokeObjectURL(previewUrl); toast(e.message, true); }
   finally { busy(false); }
@@ -617,7 +577,7 @@ function fetchTryon(fid, photo) {
   const key = state.sid + '|' + fid + '|' + photo;
   if (blobCache.has(key)) return blobCache.get(key);
   const p = (async () => {
-    const r = await fetch(tryonUrl(fid, photo));
+    const r = await fetch(`/api/tryon/${state.sid}/${encodeURIComponent(fid)}?photo=${photo}`);
     if (!r.ok) throw new Error('Render failed');
     return { url: URL.createObjectURL(await r.blob()) };
   })();
@@ -630,7 +590,6 @@ async function select(fid) {
   state.active = fid;
   $$('.pick').forEach((el) => el.classList.toggle('active', el.dataset.id === fid));
   renderDetail(state.picks.find((x) => x.id === fid));
-  renderStudioViews();
   await showStage();
 }
 
@@ -646,7 +605,7 @@ async function showStage() {
     $('#stageImg').src = url;
     $('#dlBtn').disabled = false;
     const ang = state.photos[photo];
-    $('#stageMeta').textContent = ang.view ? ang.angle : ang.angle === 'front' ? 'Front view' : 'Turned ' + Math.abs(ang.yaw) + '°';
+    $('#stageMeta').textContent = ang.angle === 'front' ? 'Front view' : 'Turned ' + Math.abs(ang.yaw) + '°';
   } catch (e) { toast(e.message, true); }
   finally { if (current()) $('#stageLoading').hidden = true; }
 
@@ -683,45 +642,20 @@ function renderDetail(f) {
     <button class="btn btn--ghost" id="dlBtn">Download try-on photo</button>`;
   $('#addCart').onclick = () => addToCart(f.name, f.price);
   $('#liveThis').onclick = async () => { await openStudio({ camera: true }); if (studio?.src) selectFrame(f); };
-  $('#dlBtn').onclick = () => { const a = document.createElement('a'); a.href = $('#stageImg').src; a.download = `lenskart-tryon-${f.id}-${state.photos[state.photo].view || state.photo}.jpg`; a.click(); };
-}
-
-function renderStudioViews() {
-  const box = $('#aiViews');
-  box.replaceChildren();
-  const fid = state.active;
-  state.photos.forEach((p, i) => {
-    if (!p.view) return;
-    const item = document.createElement('button');
-    item.className = 'angle';
-    item.setAttribute('aria-pressed', String(i === state.photo));
-    const label = document.createElement('span');
-    label.textContent = p.angle;
-    item.append(label);
-    item.onclick = () => switchPhoto(i);
-    box.append(item);
-    fetchTryon(fid, i).then(({ url }) => {
-      const image = new Image();
-      image.alt = '';
-      image.src = url;
-      item.prepend(image);
-    }).catch(() => { label.textContent = p.angle + ' · Retry'; });
-  });
-  box.hidden = !box.children.length;
+  $('#dlBtn').onclick = () => { const a = document.createElement('a'); a.href = $('#stageImg').src; a.download = `lenskart-tryon-${f.id}-${state.photo}.jpg`; a.click(); };
 }
 
 function renderAngles() {
   const row = $('#angleRow'); row.innerHTML = '';
   state.photos.forEach((p, i) => {
-    if (p.view) return;
     const el = document.createElement('button'); el.className = 'angle' + (i === state.photo ? ' active' : '');
     el.innerHTML = `<img src="${state.selfieUrls[i]}" alt="angle ${i + 1}"><span>${p.angle} (${p.yaw}°)</span>`;
     el.onclick = () => switchPhoto(i);
     row.append(el);
   });
-  if (state.photos.filter(p => !p.view).length < 3) {
+  if (state.photos.length < 3) {
     const add = document.createElement('label'); add.className = 'angle add';
-    add.innerHTML = `<span>+ Add angle<br><small class="muted">turn head ~30°</small></span><input type="file" accept="image/*" hidden>`;
+    add.innerHTML = `<span>+ Add photo<br><small class="muted">up to 3 photos</small></span><input type="file" accept="image/*" hidden>`;
     add.querySelector('input').onchange = async (e) => {
       const file = e.target.files[0]; if (!file) return;
       busy(true, 'Reading the new angle…');
@@ -737,7 +671,7 @@ function renderAngles() {
   }
 }
 
-function switchPhoto(i) { state.photo = i; renderAngles(); renderStudioViews(); showStage(); renderPicks(); }
+function switchPhoto(i) { state.photo = i; renderAngles(); showStage(); renderPicks(); }
 
 const hold = $('#holdOrig');
 hold.addEventListener('pointerdown', () => { hold._prev = $('#stageImg').src; $('#stageImg').src = state.selfieUrls[state.photo]; });

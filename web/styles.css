@@ -299,15 +299,3 @@ input[type=checkbox] { accent-color: #161616; }
   .hero .btn { padding: 12px 10px; }
   h1 { font-size: 46px; }
 }
-
-.ai-portraits { display:flex; gap:12px 20px; flex-wrap:wrap; align-items:center; background:#f4f2ee; padding:18px 22px; border-radius:var(--r); margin-top:14px; }
-.ai-portraits > div { flex:1 1 420px; }
-.ai-portraits h3 { margin:0; }
-.ai-portraits p { font-size:14px; line-height:1.45; margin:5px 0 0; }
-#aiNotice, #aiStatus { color:var(--muted); font-size:13px; }
-#aiStatus { width:100%; }
-.portrait-stage { min-width:0; }
-.ai-views { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:14px; }
-.ai-views .angle { width:100%; }
-.ai-views .angle[aria-pressed=true] { border-color:var(--ink); }
-.ai-views .angle span { padding:8px 2px; }

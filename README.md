@@ -1,6 +1,6 @@
 # Lens AI: an OS for AI Try-On (Lenskart hackathon)
 
-Lens AI puts photo-real eyewear on the shopper's own selfie. The standard photo renderer uses MediaPipe, OpenCV and NumPy on CPU. My Picks also offers local mesh views with optional AWS eyewear removal. The local benchmarks below exclude cloud inference.
+Lens AI puts photo-real eyewear on the shopper's own selfie. The standard photo renderer uses MediaPipe, OpenCV and NumPy on CPU.
 
 | Bar | Target | Measured (`scripts/benchmark.py`, 320 pairs, laptop CPU) |
 |---|---|---|
@@ -30,27 +30,6 @@ The live studio works like lenskart.com/compare-looks. It runs **entirely in the
 - **Still studio.** Upload a photo or pick a sample model, then choose Try more on this photo to browse frames on the same image.
 - **Catalogue review.** The product IDs in `app/core/catalog_review.py` are excluded during ingestion and loading because their front views were visibly broken. Source assets are retained for reprocessing.
 - **Commerce.** The cart lasts for the page session. Prices are sample values assigned during ingestion. Checkout and inventory are not connected.
-
-## Studio views in My Picks
-
-Select **Show side views** with a well-lit, front-facing selfie. MediaPipe estimates the face mesh and OpenCV remaps the original texture to target yaw angles of −34° and +34°. Both turns run on the server without cloud inference. Hidden areas use nearby or opposite-side texture, so temples and ears are estimates. The catalogue renderer fits the selected frame to all three cached views.
-
-Optional AWS cleanup checks the front crop with Nova 2 Lite. If it finds eyewear, Stability AI Search and Replace removes it and Nova checks again. Without AWS, use a selfie without glasses.
-
-The server uses AWS SDK credentials. For accounts with mandatory MFA, use an MFA-authenticated CLI profile. No AWS credentials belong in browser code. Enable the feature with `LENSAI_BEDROCK=1` before starting Uvicorn. Region defaults to `us-east-1` via `LENSAI_BEDROCK_REGION`. Cleanup requires these inference profiles.
-
-- `us.amazon.nova-2-lite-v1:0`
-- `us.stability.stable-image-search-replace-v1:0`
-
-For local development, use AWS CLI v2 browser login and the same named profile for the API. If the CLI is installed in the project virtual environment, use `.venv/bin/aws` instead of `aws`. Repeat login when AWS requests reauthentication. No bearer token is required for this path.
-
-```bash
-aws login --profile lens-ai --region us-east-1
-AWS_PROFILE=lens-ai LENSAI_BEDROCK=1 .venv/bin/python -m uvicorn app.main:app --port 8372
-```
-
-Optional cleanup incurs charges for one vision check, plus one removal and a second check when glasses are detected. The default limit is 20 AWS cleanup attempts per worker per rolling hour, configurable via `LENSAI_PORTRAITS_PER_HOUR`. Only the front crop and its cleaned version are sent to AWS.
-
 
 ## Social Live & Style Community
 
@@ -107,8 +86,6 @@ npm ci --prefix tests/browser
 npm test --prefix tests/browser
 ```
 
-The separate live test uses real, billable Bedrock inference on a bundled sample wearing glasses. With the AI server running on port 8372, run `node tests/browser/portraits.cjs` to exercise all three views, switch frames and add a manual photo. Set `PREVIEW_PATH` to a local screenshot path to inspect the result. This test is excluded from the default suite.
-
 The gallery selector filters the bundled portraits using the groups in `app/main.py`. It does not classify uploaded photos. The fit meter gives the central ±3.5 mm half the track so small changes remain visible. The outer bands mark differences up to ±7 mm and beyond, with the marker capped at ±14 mm. The numeric label preserves the actual difference.
 
 Background effects load the multiclass segmenter on demand, with the single-channel model as a fallback. The shader refines uncertain mask edges using camera colours. Live masks smooth small changes between frames.
@@ -117,9 +94,6 @@ Background effects load the multiclass segmenter on demand, with the single-chan
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/session` (`file`, `?gender=`) | analyse selfie → session, face facts, 10 picks |
-| POST | `/api/session/{sid}/portraits` | create or reuse local studio views |
-| GET | `/api/session/{sid}/portraits/{view}` | bare studio portrait for comparison |
-| GET | `/api/tryon/{sid}/{frame_id}?view=right` | fit any frame on a generated front, right or left view |
 | POST | `/api/session/{sid}/photo` | add another angle/light |
 | GET | `/api/tryon/{sid}/{frame_id}?photo=i` | JPEG try-on; headers `X-Render-Ms`, `X-Cost-Paise`, `X-Fit` |
 | GET | `/api/frames?kind=&shape=&rim=&material=&color=&fit_mm=` | filtered catalog (best fit first with `fit_mm`) |
@@ -134,5 +108,5 @@ Background effects load the multiclass segmenter on demand, with the single-chan
 
 ## Known limits
 - Product photos have no absolute scale. Frame width comes from the frame's width-to-lens-height proportion, with a 40 mm lens-height prior. Real catalogue mm dimensions would replace this directly in `catalog.json`.
-- Original photos and the live camera retain existing eyewear. Removal applies only to studio views with AWS cleanup enabled.
+- Original photos and the live camera retain existing eyewear. For the clearest preview, start without glasses.
 - Temples are synthesised in the frame colour, not texture-mapped from the side photo.
