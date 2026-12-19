@@ -1,6 +1,7 @@
 """Opt-in AWS edits for the My Picks studio portraits."""
 import base64
 import json
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 
@@ -72,36 +73,6 @@ def edit(client, model, rgb, **params):
     return cv2.resize(out, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA)
 
 
-def generate_side(client, reference, direction, hair):
-    """Generate a full portrait from the posed reference and retain central features."""
-    size = reference.shape[0]
-    generated = edit(
-        client, GENERATOR, cv2.resize(reference, (1024, 1024), interpolation=cv2.INTER_CUBIC),
-        mode="image-to-image", strength=.32,
-        prompt=f"Photorealistic studio headshot of this same person looking toward image {direction}, "
-               f"three-quarter view, same expression, {hair}, realistic hairline and ear, "
-               "natural skin texture, soft even light, seamless white background.",
-        negative_prompt="eyewear, glasses, sunglasses, distorted anatomy, blurry, artifacts, illustration",
-    )
-    generated = cv2.resize(generated, (size, size), interpolation=cv2.INTER_AREA)
-    # Diffusion can redraw irises and lips even at low strength. Recover
-    # those features only when they still align with the generated face.
-    posed = analyze(reference)
-    candidate = analyze(generated)
-    anchors = [468, 473, 1, 61, 291]
-    width = np.linalg.norm(posed.px(234) - posed.px(454))
-    shifts = np.linalg.norm(posed.px(anchors) - candidate.px(anchors), axis=1)
-    if shifts.max() > .055 * width:
-        raise PortraitError("The generated face shifted too far. Try a clearer front-facing selfie.")
-    core = np.zeros((size, size), np.float32)
-    points = posed.px([70, 105, 334, 300, 33, 263, 61, 291, 17])
-    cv2.fillConvexPoly(core, cv2.convexHull(points.round().astype(np.int32)), 1)
-    radius = round(width * .045)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2)
-    alpha = cv2.GaussianBlur(cv2.dilate(core, kernel), (0, 0), width * .04)[..., None]
-    return np.rint(reference * alpha + generated * (1 - alpha)).astype(np.uint8)
-
-
 def direct_side(generator, client, front, direction, hair):
     """Use the same clean photo for each independent image-to-image request."""
     image = edit(
@@ -146,7 +117,7 @@ def generate(source: FaceAnalysis, guided=False, cleaned=None) -> dict[str, Face
         if abs(front.yaw) > 18:
             raise PortraitError("Use a front-facing selfie for the studio views.")
 
-        generator = runtime(os.getenv("LENSAI_GENERATOR_REGION", "us-west-2"))
+        generator = None if guided else runtime(os.getenv("LENSAI_GENERATOR_REGION", "us-west-2"))
 
         def turn(target):
             direction = "left" if target < 0 else "right"
@@ -161,8 +132,7 @@ def generate(source: FaceAnalysis, guided=False, cleaned=None) -> dict[str, Face
                           prompt=f"Photorealistic studio portrait of the same person facing image {direction}. "
                                  f"Natural cheek, temple, ear, jaw and neck. Keep the same haircut ({hair}) and hair length. Match the existing "
                                  "skin, expression, hairstyle, soft lighting and seamless white background.")
-            generated = generate_side(generator, edited, direction, hair)
-            portrait = studio_background(generated)
+            portrait = studio_background(edited)
             turned = analyze(portrait)
             if not 19 <= np.sign(target) * turned.yaw <= 60 or inspect_portrait(client, portrait)["eyewear"]:
                 raise PortraitError("Could not verify both views. Try a clearer selfie or add an angle manually.")
@@ -176,6 +146,7 @@ def generate(source: FaceAnalysis, guided=False, cleaned=None) -> dict[str, Face
         return {"front": front, "right": right, "left": left}
     except ClientError as exc:
         code = exc.response.get("Error", {}).get("Code")
+        logging.getLogger(__name__).warning("Bedrock %s failed (%s)", exc.operation_name, code)
         if "WorkshopForceMFA" in exc.response.get("Error", {}).get("Message", ""):
             raise PortraitError("AWS requires an MFA-authenticated session. You can still add your own photos.") from None
         if code in {"AccessDeniedException", "ExpiredTokenException", "UnrecognizedClientException"}:

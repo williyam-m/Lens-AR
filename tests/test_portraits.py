@@ -2,7 +2,6 @@
 import io
 import json
 import unittest
-import numpy as np
 from unittest.mock import patch
 
 from botocore.exceptions import ClientError
@@ -102,7 +101,7 @@ class TestPortraits(unittest.TestCase):
             self.assertGreater(views[2]["yaw"], 19)
             self.assertEqual(self.client.post(self.url).json(), views)
             self.assertEqual(models.calls[:3], [bedrock.VISION, bedrock.REMOVE, bedrock.VISION])
-            self.assertCountEqual(models.calls[3:], [bedrock.INPAINT, bedrock.GENERATOR, bedrock.VISION] * 2)
+            self.assertCountEqual(models.calls[3:], [bedrock.INPAINT, bedrock.VISION] * 2)
         for view in views:
             raw = self.client.get(view["url"])
             self.assertEqual(raw.status_code, 200)
@@ -117,13 +116,15 @@ class TestPortraits(unittest.TestCase):
         angle = self.client.post(f"/api/session/{self.sid}/photo", files=self.file)
         self.assertEqual(angle.json()["index"], 1)
 
-    def test_reject_shifted_generation(self):
-        source = bedrock.analyze(bedrock.decode_image(self.file["file"][1]))
-        rgb = bedrock.studio_crop(source)
-        shifted = np.roll(rgb, 70, axis=1)
-        with patch.object(bedrock, "edit", return_value=shifted):
-            with self.assertRaisesRegex(bedrock.PortraitError, "shifted"):
-                bedrock.generate_side(None, rgb, "right", "short")
+    def test_guided_failure_preserves_clean_front(self):
+        models = ModelStub()
+        with patch.object(bedrock, "runtime", return_value=models):
+            views = self.client.post(self.url).json()
+            error = ClientError({"Error": {"Code": "ModelErrorException"}}, "InvokeModel")
+            with patch.object(bedrock, "edit", side_effect=error):
+                self.assertEqual(self.client.post(self.url + "?guided=true").status_code, 422)
+            self.assertEqual(self.client.get(views[0]["url"]).status_code, 200)
+            self.assertEqual(self.client.post(self.url).json(), views)
 
     def test_glasses_still_visible(self):
         models = ModelStub(wearing=True, stuck=True)
