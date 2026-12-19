@@ -31,6 +31,22 @@ The live studio works like lenskart.com/compare-looks. It runs **entirely in the
 - **Catalogue review.** The product IDs in `app/core/catalog_review.py` are excluded during ingestion and loading because their front views were visibly broken. Source assets are retained for reprocessing.
 - **Commerce.** The cart lasts for the page session. Prices are sample values assigned during ingestion. Checkout and inventory are not connected.
 
+## Social Live & Style Community
+
+Open **Community → Start a live try-on** or select **Go live** in the camera studio. Choose your audience and confirm before sharing. The host can change frames, customise a design, see vote totals, copy a private link and end the session. Leaving the studio or changing camera sources stops sharing.
+
+- **Private link** is the default. The invite uses a random room key in the URL fragment. Anyone with the link can join. These rooms never appear in nearby discovery and require no location permission.
+- **Public nearby** uses a resolution-8 H3 cell and a host-selected radius of 0–5 neighbouring rings. Zero covers the host cell alone. One ring normally includes six neighbouring cells. Ring counts measure grid steps, not an exact distance. Discovery and joining both check membership. The app uses browser-reported positions and retains only the host's cell set in server memory. This does not verify physical presence.
+- **Live video** carries the mirrored try-on canvas as JPEG frames over a same-origin WebSocket, up to 720 pixels on the long edge at roughly 8 fps. No microphone or recordings. Viewers receive the latest frame when they fall behind. Rooms stop after one hour, host disconnection or 20 seconds without host data. The room cap is 100 viewers.
+- **Participation** earns 2 points for joining, 5 for voting and 3 for sending a heart. Each action earns once per viewer and room. Changing a vote moves it to the new frame. Three distinct votes in a day earn 10 bonus points, resetting at midnight India time. Badges unlock at 1, 3 and 10 lifetime votes. Leaderboards use lifetime earnings.
+- **Rewards** cost 10 points for ₹50 credit, 25 for a ₹150 coupon or 40 for 10% off. Redeeming deducts points and stores a coupon. Applying it consumes the coupon for the current in-memory cart. Reloading the page clears the cart and its discount. This is an app-local rewards system with sample prices, without external loyalty, account or checkout integration.
+
+### Hosting the community
+
+Use one Uvicorn worker. Active rooms are process-local. Host the page over HTTPS with same-origin WebSocket upgrade support, preserving the request host and scheme. Localhost works for testing. To test sharing locally use two separate browser profiles, one for the host and one for the viewer. A localhost link only works on the same machine.
+
+SQLite stores pseudonymous profiles, activity and rewards in `data/community.sqlite3`. Set `LENSAI_COMMUNITY_DB` to an alternate writable persistent path. An HTTP-only browser cookie identifies a profile. Clearing cookies loses access. A public rollout with real-value rewards would need account identity, abuse prevention, moderation, checkout validation and a shared live transport before scaling beyond one worker.
+
 ## Flow
 1. **Selfie** (upload, camera, or a sample). The face is analysed once:
    - 478 landmarks
@@ -61,9 +77,10 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 Models live in `models/` (`face_landmarker.task`, `selfie_multiclass.tflite`, `canonical_face_model.obj`).
 
 ## Verification
-Run these commands from the project root with the server running. The browser suite uses installed Google Chrome, Node 20+ and a simulated camera driven by a bundled model. To use another local server set `BASE_URL`.
+Run these commands from the project root with a test server running. The community tests create local test profiles and rewards, so use a separate test database. The browser suite uses installed Google Chrome, Node 20+ and a simulated camera driven by a bundled model. To use another local server set `BASE_URL`.
 
 ```bash
+.venv/bin/python -m pip install -r tests/requirements.txt
 .venv/bin/python -m unittest discover -s tests
 npm ci --prefix tests/browser
 npm test --prefix tests/browser

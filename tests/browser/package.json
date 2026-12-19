@@ -1,1 +1,1 @@
-{"private":true,"scripts":{"test":"node tryon.cjs"},"devDependencies":{"playwright-core":"1.66.1"}}
+{"private":true,"scripts":{"test":"node tryon.cjs && node community.cjs"},"devDependencies":{"playwright-core":"1.66.1"}}
