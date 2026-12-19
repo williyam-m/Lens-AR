@@ -536,7 +536,10 @@ function renderPicks() {
       <div class="pick__row"><b>${inr(f.price)}</b><span class="tag ${f.fit.verdict === 'perfect' ? 'perfect' : ''}">${f.band}</span></div>
       </div>`;
     el.classList.toggle('active', f.id === state.active);
-    el.onclick = () => select(f.id);
+    el.onclick = () => {
+      select(f.id);
+      $('.viewer').scrollIntoView({ block: 'start' });
+    };
     box.append(el);
     // All 10 requested at once; the server renders them in parallel on its worker pool.
     fetchTryon(f.id, state.photo).then(({ url }) => {
@@ -588,15 +591,27 @@ async function showStage() {
 function renderDetail(f) {
   const fit = f.fit;
   const cls = fit.verdict === 'perfect' ? 'perfect' : fit.verdict.startsWith('slightly') ? 'slightly' : 'too';
-  const pos = Math.max(2, Math.min(98, 50 + (fit.diff_mm / 14) * 50));
+  // Most recommended widths are very close. Give the central ±3.5 mm
+  // half the track, then map each wider band to its verdict colour.
+  const mm = Math.abs(fit.diff_mm);
+  const distance = mm <= 3.5 ? mm / 3.5 * 25
+    : mm <= 7 ? 25 + (mm - 3.5) / 3.5 * 15
+    : 40 + Math.min(1, (mm - 7) / 7) * 10;
+  const pos = 50 + Math.sign(fit.diff_mm) * distance;
+  const delta = mm ? mm.toFixed(1) + ' mm ' + (fit.diff_mm > 0 ? 'wider' : 'narrower') : 'Exact match';
   $('#detail').innerHTML = `
     <div class="brandline">${esc(f.brand)}</div>
     <h2>${esc(f.name)}</h2>
     <img class="prod" src="${f.thumb_url}" alt="">
     <div class="price">${inr(f.price)}</div>
-    <div><span class="verdict ${cls}">Fit: ${fit.verdict}</span> <span class="muted">· ${f.band} (${f.width} mm)</span></div>
-    <div class="fitbar"><i style="left:${pos}%"></i><span style="left:${pos}%">${fit.diff_mm > 0 ? '+' : ''}${fit.diff_mm} mm</span></div>
-    <div class="fitlabels"><span>Too narrow</span><span>Ideal ${fit.ideal_width_mm} mm</span><span>Too wide</span></div>
+    <div class="fit-summary" aria-live="polite">
+      <span class="verdict ${cls}">${fit.verdict === 'perfect' ? 'Perfect fit' : 'Fit · ' + fit.verdict}</span>
+      <strong>${delta}</strong>
+    </div>
+    <div class="fit-widths"><span>Frame ${fit.frame_width_mm} mm · ${f.band}</span><span>Ideal ${fit.ideal_width_mm} mm</span></div>
+    <div class="fitbar" role="meter" aria-label="Frame width compared with ideal" aria-valuemin="-14" aria-valuemax="14"
+      aria-valuenow="${Math.max(-14, Math.min(14, fit.diff_mm))}" aria-valuetext="${delta}" style="--position:${pos}%"><i></i></div>
+    <div class="fitlabels"><span>Too narrow</span><span>Ideal fit</span><span>Too wide</span></div>
     <div class="specs"><div><b>${f.lens_w}</b>Lens</div><div><b>${f.bridge}</b>Bridge</div><div><b>${f.temple_len}</b>Temple</div><div><b>${f.shape}</b>Shape</div></div>
     <div class="why">✓ ${esc(f.why)}</div>
     <button class="btn btn--primary" id="addCart">Add to cart</button>
