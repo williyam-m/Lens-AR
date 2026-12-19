@@ -14,6 +14,7 @@ from app.core.face import FaceAnalysis, FaceNotFound, analyze
 from app.core.imageio import ImageDecodeError, decode_image, encode_jpeg
 from app.core.portrait import studio_background, studio_crop, turn_guide
 
+GENERATOR = "stability.sd3-5-large-v1:0"
 VISION = "us.amazon.nova-2-lite-v1:0"
 REMOVE = "us.stability.stable-image-search-replace-v1:0"
 INPAINT = "us.stability.stable-image-inpaint-v1:0"
@@ -23,9 +24,9 @@ class PortraitError(Exception):
     """Controlled errors safe to display without disclosing AWS credentials."""
 
 
-def runtime():
+def runtime(region=None):
     session = boto3.Session()
-    return session.client("bedrock-runtime", region_name=os.getenv("LENSAI_BEDROCK_REGION", "us-east-1"),
+    return session.client("bedrock-runtime", region_name=region or os.getenv("LENSAI_BEDROCK_REGION", "us-east-1"),
                           config=Config(connect_timeout=6, read_timeout=80,
                                         retries={"total_max_attempts": 1}))
 
@@ -62,6 +63,36 @@ def edit(client, model, rgb, **params):
     return cv2.resize(out, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA)
 
 
+def generate_side(client, reference, direction, hair):
+    """Generate a full portrait from the posed reference and retain central features."""
+    size = reference.shape[0]
+    generated = edit(
+        client, GENERATOR, cv2.resize(reference, (1024, 1024), interpolation=cv2.INTER_CUBIC),
+        mode="image-to-image", strength=.32,
+        prompt=f"Photorealistic studio headshot of this same person looking toward image {direction}, "
+               f"three-quarter view, same expression, {hair}, realistic hairline and ear, "
+               "natural skin texture, soft even light, seamless white background.",
+        negative_prompt="eyewear, glasses, sunglasses, distorted anatomy, blurry, artifacts, illustration",
+    )
+    generated = cv2.resize(generated, (size, size), interpolation=cv2.INTER_AREA)
+    # Diffusion can redraw irises and lips even at low strength. Recover
+    # those features only when they still align with the generated face.
+    posed = analyze(reference)
+    candidate = analyze(generated)
+    anchors = [468, 473, 1, 61, 291]
+    width = np.linalg.norm(posed.px(234) - posed.px(454))
+    shifts = np.linalg.norm(posed.px(anchors) - candidate.px(anchors), axis=1)
+    if shifts.max() > .055 * width:
+        raise PortraitError("The generated face shifted too far. Try a clearer front-facing selfie.")
+    core = np.zeros((size, size), np.float32)
+    points = posed.px([70, 105, 334, 300, 33, 263, 61, 291, 17])
+    cv2.fillConvexPoly(core, cv2.convexHull(points.round().astype(np.int32)), 1)
+    radius = round(width * .045)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2)
+    alpha = cv2.GaussianBlur(cv2.dilate(core, kernel), (0, 0), width * .04)[..., None]
+    return np.rint(reference * alpha + generated * (1 - alpha)).astype(np.uint8)
+
+
 def generate(source: FaceAnalysis) -> dict[str, FaceAnalysis]:
     """Generate bare faces once. All product placement stays in the local renderer."""
     if abs(source.yaw) > 16 or abs(source.roll) > 15:
@@ -79,6 +110,8 @@ def generate(source: FaceAnalysis) -> dict[str, FaceAnalysis]:
         if abs(front.yaw) > 18:
             raise PortraitError("Use a front-facing selfie for the studio views.")
 
+        generator = runtime(os.getenv("LENSAI_GENERATOR_REGION", "us-west-2"))
+
         def turn(target):
             guide, mask = turn_guide(front, target)
             direction = "left" if target < 0 else "right"
@@ -90,10 +123,8 @@ def generate(source: FaceAnalysis) -> dict[str, FaceAnalysis]:
                           prompt=f"Photorealistic studio portrait of the same person facing image {direction}. "
                                  f"Natural cheek, temple, ear, jaw and neck. Keep the same haircut ({hair}) and hair length. Match the existing "
                                  "skin, expression, hairstyle, soft lighting and seamless white background.")
-            # Bedrock blends the inpainted border itself. Reapplying the irregular
-            # repair mask here cuts seams into skin and hair. Keep the completed
-            # portrait and validate its landmarks before fitting catalogue frames.
-            portrait = studio_background(edited)
+            generated = generate_side(generator, edited, direction, hair)
+            portrait = studio_background(generated)
             turned = analyze(portrait)
             if not 19 <= np.sign(target) * turned.yaw <= 60 or inspect_portrait(client, portrait)["eyewear"]:
                 raise PortraitError("Could not verify both views. Try a clearer selfie or add an angle manually.")
