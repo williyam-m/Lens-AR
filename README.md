@@ -1,6 +1,6 @@
 # Lens AI: an OS for AI Try-On (Lenskart hackathon)
 
-Lens AI puts photo-real eyewear on the shopper's own selfie. The standard photo renderer uses MediaPipe, OpenCV and NumPy on CPU. My Picks also offers optional AWS Bedrock studio portraits. The local benchmarks below exclude cloud inference.
+Lens AI puts photo-real eyewear on the shopper's own selfie. The standard photo renderer uses MediaPipe, OpenCV and NumPy on CPU. My Picks also offers local mesh views with optional AWS eyewear removal. The local benchmarks below exclude cloud inference.
 
 | Bar | Target | Measured (`scripts/benchmark.py`, 320 pairs, laptop CPU) |
 |---|---|---|
@@ -31,19 +31,16 @@ The live studio works like lenskart.com/compare-looks. It runs **entirely in the
 - **Catalogue review.** The product IDs in `app/core/catalog_review.py` are excluded during ingestion and loading because their front views were visibly broken. Source assets are retained for reprocessing.
 - **Commerce.** The cart lasts for the page session. Prices are sample values assigned during ingestion. Checkout and inventory are not connected.
 
-## AI studio views in My Picks
+## Studio views in My Picks
 
-With AWS enabled, select **Generate AI views** to send the first selfie to Bedrock. Use one well-lit, front-facing face. The three previews are labelled front, turned right and turned left from the wearer's perspective, following the examples in `data/AI_Tryon_Synthetic_Data/AR-TryOn-Output.pdf`.
+Select **Show side views** with a well-lit, front-facing selfie. MediaPipe estimates the face mesh and OpenCV remaps the original texture to target yaw angles of −34° and +34°. Both turns run on the server without cloud inference. Hidden areas use nearby or opposite-side texture, so temples and ears are estimates. The catalogue renderer fits the selected frame to all three cached views.
 
-1. Amazon Nova 2 Lite checks the studio crop for existing eyewear. Stability AI Search and Replace removes detected glasses, and Nova checks the result before fitting.
-2. Stable Diffusion 3.5 Large receives the same cleaned front portrait and a direction-specific prompt for each turn. MediaPipe checks the resulting angles. Nova checks the appearance against the front and looks for eyewear. These checks can miss changes. If either turn fails these checks, only the front is shown. **Try guided turns** optionally requests 3D mesh projection and Stability AI Inpaint using the cached front. Manual angles remain available.
-3. The session caches verified bare portraits. Frame swaps use the existing catalogue renderer locally. The AI views have separate cache keys and do not consume manual photo slots.
+Optional AWS cleanup checks the front crop with Nova 2 Lite. If it finds eyewear, Stability AI Search and Replace removes it and Nova checks again. Without AWS, use a selfie without glasses.
 
-The server uses AWS SDK credentials. For accounts with mandatory MFA, use an MFA-authenticated CLI profile. No AWS credentials belong in browser code. Enable the feature with `LENSAI_BEDROCK=1` before starting Uvicorn. Region defaults to `us-east-1` via `LENSAI_BEDROCK_REGION`. Image generation needs direct access to `stability.sd3-5-large-v1:0` in `us-west-2` (override with `LENSAI_GENERATOR_REGION`). Bedrock lists this model as legacy. Verify access before deployment. The other steps use the following US inference profiles and their underlying models.
+The server uses AWS SDK credentials. For accounts with mandatory MFA, use an MFA-authenticated CLI profile. No AWS credentials belong in browser code. Enable the feature with `LENSAI_BEDROCK=1` before starting Uvicorn. Region defaults to `us-east-1` via `LENSAI_BEDROCK_REGION`. Cleanup requires these inference profiles.
 
 - `us.amazon.nova-2-lite-v1:0`
 - `us.stability.stable-image-search-replace-v1:0`
-- `us.stability.stable-image-inpaint-v1:0`
 
 For local development, use AWS CLI v2 browser login and the same named profile for the API. If the CLI is installed in the project virtual environment, use `.venv/bin/aws` instead of `aws`. Repeat login when AWS requests reauthentication. No bearer token is required for this path.
 
@@ -52,7 +49,8 @@ aws login --profile lens-ai --region us-east-1
 AWS_PROFILE=lens-ai LENSAI_BEDROCK=1 .venv/bin/python -m uvicorn app.main:app --port 8372
 ```
 
-AWS calls incur charges. Direct generation uses up to three vision checks and two image generation calls, plus a removal call and one more check if glasses are detected. Guided turns add three vision checks and two inpainting calls. The default ceiling is 20 generation attempts per worker per rolling hour, configurable via `LENSAI_PORTRAITS_PER_HOUR`. Use authenticated access and budget controls before enabling on a public server. The selfie and edited portraits are sent to AWS for processing. AI views are estimates and may change appearance. Failed checks leave the original and manual views available.
+Optional cleanup incurs charges for one vision check, plus one removal and a second check when glasses are detected. The default limit is 20 AWS cleanup attempts per worker per rolling hour, configurable via `LENSAI_PORTRAITS_PER_HOUR`. Only the front crop and its cleaned version are sent to AWS.
+
 
 ## Social Live & Style Community
 
@@ -119,7 +117,7 @@ Background effects load the multiclass segmenter on demand, with the single-chan
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/session` (`file`, `?gender=`) | analyse selfie → session, face facts, 10 picks |
-| POST | `/api/session/{sid}/portraits` | create or reuse AWS portraits, optionally request guided turns with `?guided=true` |
+| POST | `/api/session/{sid}/portraits` | create or reuse local studio views |
 | GET | `/api/session/{sid}/portraits/{view}` | bare studio portrait for comparison |
 | GET | `/api/tryon/{sid}/{frame_id}?view=right` | fit any frame on a generated front, right or left view |
 | POST | `/api/session/{sid}/photo` | add another angle/light |
@@ -136,5 +134,5 @@ Background effects load the multiclass segmenter on demand, with the single-chan
 
 ## Known limits
 - Product photos have no absolute scale. Frame width comes from the frame's width-to-lens-height proportion, with a 40 mm lens-height prior. Real catalogue mm dimensions would replace this directly in `catalog.json`.
-- Original photos and the live camera retain existing eyewear. Removal applies only to AI studio views.
+- Original photos and the live camera retain existing eyewear. Removal applies only to studio views with AWS cleanup enabled.
 - Temples are synthesised in the frame colour, not texture-mapped from the side photo.

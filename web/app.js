@@ -535,25 +535,19 @@ function viewStatus(text) {
 
 $('#generateViews').onclick = async () => {
   const sid = state.sid;
-  const guided = state.photos.some(p => p.view === 'front');
   $('#generateViews').disabled = true;
   viewStatus('Preparing the portrait and generating both turns… You can keep browsing frames.');
   try {
-    const views = await api('/api/session/' + sid + '/portraits' + (guided ? '?guided=true' : ''), { method: 'POST' });
+    const views = await api('/api/session/' + sid + '/portraits', { method: 'POST' });
     if (state.sid !== sid) return;
     const additions = views.filter(v => !state.photos.some(p => p.view === v.view));
     state.photos.push(...additions);
     state.selfieUrls.push(...additions.map(v => v.url));
-    const complete = views.length === 3;
-    $('#generateViews').hidden = complete;
-    $('#generateViews').disabled = false;
-    $('#generateViews').textContent = 'Try guided turns';
-    $('#aiNotice').hidden = complete;
-    $('#aiHeading').textContent = 'AI studio views';
-    $('#aiDescription').textContent = complete
-      ? 'Choose another frame to update all three views. Generated angles are estimates.'
-      : 'Your front view is ready. Stable Diffusion could not verify both turns.';
-    viewStatus(complete ? '' : 'Try guided turns with a 3D face mesh, or add your own side photos below.');
+    $('#generateViews').hidden = true;
+    $('#aiNotice').hidden = true;
+    $('#aiHeading').textContent = 'Studio views';
+    $('#aiDescription').textContent = 'Choose another frame to update all three views. Side angles are estimates.';
+    viewStatus('');
     switchPhoto(state.photos.findIndex(p => p.view === 'front'));
   } catch (e) {
     if (state.sid !== sid) return;
@@ -572,12 +566,11 @@ async function startPicks(blob, previewUrl) {
     blobCache.clear();
     Object.assign(state, { sid: res.session, picks: res.picks, photos: [res.photo], selfieUrls: [previewUrl], photo: 0 });
     $('#aiHeading').textContent = 'See both sides';
-    $('#aiDescription').textContent = 'Generate front, right and left studio views. AI removes existing glasses before fitting your chosen pair.';
+    $('#aiDescription').textContent = 'Preview both sides using a 3D mesh of your selfie.';
     $('#aiNotice').hidden = !res.ai_enabled;
-    $('#generateViews').textContent = 'Generate AI views';
-    $('#generateViews').hidden = !res.ai_enabled;
+    $('#generateViews').hidden = false;
     $('#generateViews').disabled = false;
-    viewStatus(res.ai_enabled ? '' : 'AI views are unavailable on this server. You can still add your own photos below.');
+    viewStatus(res.ai_enabled ? '' : 'For best results, use a selfie without glasses.');
     showResults();
   } catch (e) { URL.revokeObjectURL(previewUrl); toast(e.message, true); }
   finally { busy(false); }
