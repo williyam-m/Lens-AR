@@ -7,6 +7,7 @@
   <title>Lens AI · Try-On | Lenskart</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/community.css">
+  <link rel="stylesheet" href="/tour.css">
   <link rel="icon"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121212'/%3E%3Ccircle cx='10' cy='17' r='5' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3Ccircle cx='22' cy='17' r='5' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3C/svg%3E">
   <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js" } }</script>
@@ -123,7 +124,53 @@
           </div>
         </div>
       </div>
-      <div class="models" hidden>
+      <div class="tour-intro">
+        <h2 id="tourTitle">How it works</h2>
+        <button id="skipTour" class="link">Skip to models ↓</button>
+      </div>
+      <section class="tour" aria-labelledby="tourTitle">
+        <div class="tour-stage">
+          <div class="tour-visual" aria-hidden="true">
+            <div class="tour-stack">
+              <img src="/samples/face_2.jpg" alt="">
+              <img class="tour-round" src="/images/tour/205354.jpg" alt="">
+              <img class="tour-cat" src="/images/tour/LK1040.jpg" alt="">
+              <i class="tour-sweep"></i>
+            </div>
+            <div class="tour-size"><span>122 mm</span></div>
+            <div class="tour-ballot">
+              <b>Sample vote</b>
+              <div><i></i>Cat eye <strong>68%</strong></div>
+              <div><i></i>Round <strong>32%</strong></div>
+            </div>
+          </div>
+          <div class="tour-copy">
+            <nav aria-label="Try-on walkthrough">
+              <button>01 &nbsp;Try on</button>
+              <button>02 &nbsp;Fit</button>
+              <button>03 &nbsp;Vote</button>
+            </nav>
+            <div class="tour-panels">
+              <article>
+                <h3>One selfie. <br>Ten picks.</h3>
+                <p>Take a selfie to see ten frames on your face. Or open the live camera and watch each pair move with you.</p>
+                <button class="btn btn--primary" data-action="selfieBtn">Take a selfie</button>
+              </article>
+              <article>
+                <h3>Check the fit.</h3>
+                <p>This 122 mm cat-eye frame matches the model’s estimated width. My Picks shows how much wider or narrower each pair is for you.</p>
+                <button class="btn btn--primary" data-action="uploadBtn">Upload a photo</button>
+              </article>
+              <article>
+                <h3>Let friends <br>weigh in.</h3>
+                <p>Share a private live link or go live nearby. Viewers can vote as you switch frames and earn Lenskart Points.</p>
+                <button class="btn btn--primary" data-action="navCommunity">Explore community</button>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="models" hidden tabindex="-1">
         <div><h2>Try on a model</h2><p>Choose a face to preview 10 frames.</p></div>
         <label>Show models <select id="gender"><option value="">Everyone</option><option value="men">Men</option><option value="women">Women</option><option value="kids">Kids</option></select></label>
       </div>
@@ -296,6 +343,7 @@
     </div>
   </div>
   <div role="status" id="toast" class="toast" hidden></div>
+  <script type="module" src="/js/tour.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
 
