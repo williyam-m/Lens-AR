@@ -14,8 +14,19 @@ async function run(browser) {
   const generated = page.waitForResponse(r => r.url().endsWith('/portraits'), { timeout: 420000 });
   await page.click('#generateViews');
   const result = await generated;
-  const views = await result.json();
+  let views = await result.json();
   assert.equal(result.status(), 200, views.detail);
+  if (views.length === 1) {
+    console.log('Direct generation returned only the cleaned front. Checking opt-in guided turns.');
+    assert.equal(views[0].view, 'front');
+    await page.waitForSelector('#aiViews img');
+    const guided = page.waitForResponse(r => r.url().endsWith('/portraits?guided=true'), { timeout: 420000 });
+    await page.getByRole('button', { name: 'Try guided turns' }).click();
+    const response = await guided;
+    views = await response.json();
+    assert.equal(response.status(), 200, views.detail);
+  }
+  assert.equal(views.length, 3);
   console.log('AI views', views.map(v => [v.view, v.yaw]));
   const loaded = () => page.waitForFunction(() =>
     [...document.querySelectorAll('#aiViews img')].filter(img => img.naturalWidth).length === 3);
