@@ -1,4 +1,4 @@
-import { setupCommunity } from './js/community.js';
+import { setupCommunity } from './js/community.js?v=live2';
 import { setupSelfie } from './js/selfie.js';
 // Lens AI front-end.
 //  * Live studio: camera/photo -> on-device 3D try-on, instant frame/design/lens/light/background swaps,

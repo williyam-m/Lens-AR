@@ -102,7 +102,111 @@ export function setupCommunity({ show, openCamera, studio, api, toast, cart, ren
     }
   }
 
+  const chat = $('liveChat'), log = $('chatLog'), report = $('reportDialog');
+  let reportTarget = null;
+  const reported = new Set();
+
+  function resetChat() {
+    chat.hidden = true;
+    log.replaceChildren();
+    $('commentForm').reset();
+    $('commentStatus').textContent = '';
+    $('commentForm').querySelector('button').disabled = false;
+    $('reportCreator').disabled = true;
+    $('reportCreator').textContent = 'Report creator';
+    report.close();
+    reported.clear();
+  }
+
+  function openReport(comment) {
+    if (!room) return;
+    reportTarget = comment?.id ?? null;
+    $('reportForm').reset();
+    $('reportTitle').textContent = comment ? 'Report comment' : 'Report creator';
+    $('reportSubject').textContent = comment ? comment.name + ' · ' + comment.text : room.host + ' · ' + room.title;
+    $('reportError').textContent = '';
+    $('submitReport').disabled = false;
+    report.showModal();
+  }
+  $('reportCreator').onclick = () => openReport();
+  $('cancelReport').onclick = () => report.close();
+  $('reportForm').onsubmit = async event => {
+    event.preventDefault();
+    const id = room.id, target = reportTarget;
+    $('submitReport').disabled = true;
+    try {
+      await call('report', { room: id, comment: target, reason: $('reportReason').value, details: $('reportDetails').value });
+      if (room?.id !== id) return;
+      reported.add(target);
+      renderChat(room);
+      if (reportTarget === target) report.close();
+      toast('Report submitted privately.');
+    } catch (error) {
+      if (room?.id !== id || reportTarget !== target) return;
+      $('reportError').textContent = error.message;
+      $('submitReport').disabled = false;
+    }
+  };
+
+  $('commentForm').onsubmit = async event => {
+    event.preventDefault();
+    const input = $('commentText'), sendButton = event.currentTarget.querySelector('button');
+    const text = input.value.trim();
+    if (!text || !room || sendButton.disabled) return;
+    const id = room.id;
+    sendButton.disabled = true;
+    $('commentStatus').textContent = '';
+    try {
+      await call('comment', { room: id, text });
+      if (room?.id === id && input.value.trim() === text) input.value = '';
+    } catch (error) {
+      if (room?.id === id) $('commentStatus').textContent = error.message;
+    } finally {
+      if (room?.id === id) sendButton.disabled = false;
+    }
+  };
+
+  function renderChat(data) {
+    if (chat.hidden) {
+      $(hosting ? 'hostVotes' : 'viewerChat').append(chat);
+      chat.hidden = false;
+    }
+    if (!hosting) {
+      $('reportCreator').disabled = reported.has(null);
+      $('reportCreator').textContent = reported.has(null) ? 'Creator reported' : 'Report creator';
+    }
+    // Reconcile the bounded snapshot so votes never reset focus or announce old messages.
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+    const ids = new Set(data.comments.map(c => String(c.id)));
+    for (const row of [...log.children]) if (!ids.has(row.dataset.id)) row.remove();
+    for (const c of data.comments) {
+      let row = log.querySelector('[data-id="' + c.id + '"]');
+      if (!row) {
+        row = element('div', null, 'comment');
+        row.dataset.id = c.id;
+        row.append(element('strong', c.creator ? c.name + ' · Creator' : c.name), document.createTextNode(c.text));
+        if (hosting) {
+          const actions = element('div');
+          if (!c.creator) actions.append(button('Report', () => openReport(c), 'link flag'));
+          actions.append(button('Remove', async () => {
+            try { await call('comment/' + c.id + '/remove', { room: data.id }); }
+            catch (e) { toast(e.message, true); }
+          }, 'link'));
+          row.append(actions);
+        }
+        log.append(row);
+      }
+      if (hosting && reported.has(c.id)) {
+        const flag = row.querySelector('.flag');
+        flag.textContent = 'Reported';
+        flag.disabled = true;
+      }
+    }
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+
   function stop() {
+    resetChat();
     version++;
     clearInterval(discoveryTimer);
     clearInterval(streamTimer);
@@ -285,7 +389,9 @@ export function setupCommunity({ show, openCamera, studio, api, toast, cart, ren
   }
 
   function renderRoom(data) {
+    const previous = room;
     room = data;
+    renderChat(data);
     const stats = 'Live · ' + data.viewers + ' watching · ♥ ' + data.hearts;
     if (hosting) {
       $('goLive').hidden = true;
@@ -303,6 +409,9 @@ export function setupCommunity({ show, openCamera, studio, api, toast, cart, ren
         refresh().catch(() => {});
       }
     }
+    // Keep the vote buttons in place during chat and heart updates.
+    if (previous && previous.current === data.current && previous.vote === data.vote &&
+        JSON.stringify(previous.looks) === JSON.stringify(data.looks)) return;
     const looks = [...data.looks].sort((a,b) => b.votes - a.votes);
     $(hosting ? 'hostLooks' : 'viewerLooks').replaceChildren(...looks.map(l => {
       const row = hosting ? element('div', null, 'choice') : button('', () => send({ type: 'vote', id: l.id }), 'choice');

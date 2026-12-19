@@ -41,6 +41,28 @@ async function run(browser) {
   await viewer.goto(link);
   await viewer.click('#acceptInvite');
   await viewer.waitForFunction(() => document.querySelector('#streamImage').naturalWidth > 0);
+  await viewer.fill('#commentText', 'Try the round pair <b>please</b>');
+  await viewer.click('#commentForm button');
+  await host.locator('#chatLog').getByText(/Try the round pair/).waitFor();
+  assert.equal(await host.locator('#chatLog b').count(), 0);
+  await host.fill('#commentText', 'How about these?');
+  await host.press('#commentText', 'Enter');
+  await viewer.locator('#chatLog').getByText(/How about these/).waitFor();
+  await viewer.click('#reportCreator');
+  await viewer.click('#cancelReport');
+  assert.ok(await viewer.isEnabled('#reportCreator'));
+  if (process.env.TEST_REPORTS === '1') {
+    for (const [page, selector] of [[viewer, '#reportCreator'], [host, '#chatLog .flag']]) {
+      await page.click(selector);
+      await page.selectOption('#reportReason', 'other');
+      await page.fill('#reportDetails', 'Private test report');
+      await page.click('#submitReport');
+      await page.waitForSelector(selector + ':disabled');
+    }
+    assert.equal(await host.getByText('Private test report').count(), 0);
+  }
+  await host.locator('#chatLog').getByText('Remove').first().click();
+  await viewer.waitForFunction(() => document.querySelectorAll('#chatLog .comment').length === 1);
   await viewer.click('#viewerLooks button');
   await host.getByText('1 vote', {exact:true}).first().waitFor();
   await host.locator('.fcard:not(.active)').first().click();
@@ -73,6 +95,10 @@ async function run(browser) {
   await viewer.waitForSelector('#sessions button');
   await viewer.click('#sessions button');
   await viewer.waitForFunction(() => document.querySelector('#streamImage').naturalWidth > 0);
+  assert.equal(await viewer.locator('#chatLog .comment').count(), 0);
+  await viewer.fill('#commentText', 'Nice frames!');
+  await viewer.press('#commentText', 'Enter');
+  await host.locator('#chatLog').getByText(/Nice frames/).waitFor();
   await host.click('#navCommunity');
   await viewer.waitForSelector('#community');
   assert.deepEqual(errors, []);

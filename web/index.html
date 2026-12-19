@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lens AI · Try-On | Lenskart</title>
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/community.css">
+  <link rel="stylesheet" href="/community.css?v=live2">
   <link rel="stylesheet" href="/tour.css">
   <link rel="icon"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121212'/%3E%3Ccircle cx='10' cy='17' r='5' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3Ccircle cx='22' cy='17' r='5' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3C/svg%3E">
@@ -73,15 +73,47 @@
       </div>
     </section>
     <section id="watch" hidden>
-      <div class="social-row"><h2 id="roomTitle">Joining live…</h2><button id="leaveRoom" class="btn btn--ghost sm">Leave</button></div>
+      <div class="social-row"><h2 id="roomTitle">Joining live…</h2><div class="social-row"><button id="reportCreator" class="link" disabled>Report creator</button><button id="leaveRoom" class="btn btn--ghost sm">Leave</button></div></div>
       <div class="social-body">
         <div class="stream"><img id="streamImage" alt="Live glasses try-on"><span id="audience"></span></div>
         <aside class="ballot"><div class="social-row"><h3>Pick your favourite</h3><button class="chip" id="sendHeart" disabled>♡</button></div>
           <p>Vote once or change your pick as new frames appear.</p>
-          <div id="viewerLooks"></div><p id="earned" role="status"></p>
+          <div id="viewerLooks"></div><p id="earned" role="status"></p><div id="viewerChat"></div>
         </aside>
       </div>
     </section>
+    <section id="liveChat" hidden aria-labelledby="chatTitle">
+      <h3 id="chatTitle">Live comments</h3>
+      <div id="chatLog" role="log" aria-label="Live comments" tabindex="0"></div>
+      <form id="commentForm">
+        <input id="commentText" placeholder="Add a comment…" aria-label="Add a comment" maxlength="240" autocomplete="off" required>
+        <button class="btn btn--primary sm">Send</button>
+      </form>
+      <small role="status" id="commentStatus"></small>
+    </section>
+    <dialog id="reportDialog" aria-labelledby="reportTitle">
+      <form id="reportForm">
+        <h2 id="reportTitle">Report creator</h2>
+        <p id="reportSubject"></p>
+        <p>Your report is private. It won’t appear in the live chat.</p>
+        <label>Reason
+          <select id="reportReason" required>
+            <option value="">Choose a reason</option>
+            <option value="harassment">Harassment or bullying</option>
+            <option value="inappropriate">Inappropriate content</option>
+            <option value="spam">Spam or scam</option>
+            <option value="privacy">Privacy violation</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label>Details (optional)<textarea id="reportDetails" rows="3" maxlength="500"></textarea></label>
+        <p role="alert" id="reportError"></p>
+        <div class="cta-row">
+          <button type="button" class="btn btn--ghost" id="cancelReport">Cancel</button>
+          <button class="btn btn--primary" id="submitReport">Submit report</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="liveSetup" aria-labelledby="setupTitle">
       <button class="close" aria-label="Close sharing settings" id="cancelSetup">×</button>
       <h2 id="setupTitle">Go live</h2>
@@ -332,7 +364,7 @@
   </div>
   <div role="status" id="toast" class="toast" hidden></div>
   <script type="module" src="/js/tour.js"></script>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=live2"></script>
 </body>
 
 </html>

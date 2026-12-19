@@ -67,3 +67,18 @@
   #onAir .chip { padding:7px 9px; }
 }
 @media(max-width:390px) { .brand svg { display:none; } .nav { gap:7px; padding-inline:10px; } }
+#reportCreator { color:#99223b; }
+#liveChat { margin-top:16px; padding-top:16px; border-top:1px solid var(--line); }
+#liveChat h3 { font-size:18px; margin:0 0 10px; }
+#chatLog { max-height:clamp(120px,23vh,260px); overflow:auto; overscroll-behavior:contain; }
+#chatLog:empty::before { content:"Be the first to comment."; color:var(--muted); font-size:14px; }
+.comment { font-size:15px; line-height:1.45; overflow-wrap:anywhere; margin-bottom:12px; }
+.comment strong { display:block; font-size:13px; color:#176049; }
+.comment .link { font-size:13px; margin:4px 14px 0 0; color:var(--muted); }
+#commentForm { margin-top:12px; display:flex; gap:8px; }
+#commentText, #reportForm textarea, #reportForm select { font:inherit; min-width:0; width:100%; padding:10px 12px; border:1px solid #aaa; border-radius:10px; background:white; }
+#commentText { flex:1; border-radius:24px; }
+#commentStatus, #reportError { color:#99223b; }
+#reportSubject { overflow-wrap:anywhere; max-height:100px; overflow:auto; }
+#reportForm label { display:block; margin-top:18px; }
+#reportForm textarea, #reportForm select { display:block; margin:6px 0 0; }
